@@ -1,0 +1,24 @@
+[package]
+name = "fsrs-full-py"
+description = "PyO3 bindings exposing the FSRS Full core as `fsrs_core._native`"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+# maturin renames this cdylib to `fsrs_core/_native.pyd` using the
+# `module-name = "fsrs_core._native"` setting in `pyproject.toml`.
+name = "_native"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+fsrs-full-core = { workspace = true }
+pyo3 = { workspace = true }
+
+[lints.clippy]
+# The binding signatures are fixed by the Python-facing contract in AGENTS.md
+# (`review` takes thirteen positional arguments). Bundling them into a struct
+# would move the allocation into the hot path, so the lint is not useful here.
+too_many_arguments = "allow"

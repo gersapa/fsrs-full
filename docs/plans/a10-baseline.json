@@ -1,0 +1,175 @@
+{
+  "taken_at": "2026-11-04T10:00:53-07:00",
+  "purpose": "A10 baseline: attributable-footprint comparison at gate G6",
+  "repos": {
+    "fsrs-core": {
+      "head": "e03a8f43bdbebbd683b491686a9e2d6a85af49e9",
+      "branch": "feat/fsrs-core",
+      "dirty_count": 0,
+      "files": {}
+    },
+    "fsrs_cards": {
+      "head": "8606cf5cfb0969bd56e850baeeff401d1e9166da",
+      "branch": "feature/deck-browser-and-summary",
+      "dirty_count": 39,
+      "files": {
+        "CLAUDE.md": {
+          "status": "M",
+          "sha256": "d0e83d9f08742db511f650cb4a2041548da2d89bdb091138ed2d696d808298f1"
+        },
+        "apps/api/src/fsrs_cards_api/infrastructure/import_export/csv_export.py": {
+          "status": "M",
+          "sha256": "c7fa6e6ffc8bb45f140f59cc694ec30035ae343d0042078482af7076d09eb801"
+        },
+        "apps/api/src/fsrs_cards_api/infrastructure/import_export/export_v2.py": {
+          "status": "M",
+          "sha256": "b6bf370395c7adfdd784b127d9d1d5432b99dc9bd677c354c9f154c5e5735f49"
+        },
+        "apps/api/src/fsrs_cards_api/modules/content/service.py": {
+          "status": "M",
+          "sha256": "f95fcdb9e03efd283e4287180795ba38d7632b4b92278177272d8237256022b5"
+        },
+        "apps/api/src/fsrs_cards_api/modules/import_export/api.py": {
+          "status": "M",
+          "sha256": "5b2f62d6284315de903dc6999eb79eb997313aae7e0acb24cc70600d06070d2c"
+        },
+        "apps/api/src/fsrs_cards_api/modules/import_export/errors.py": {
+          "status": "M",
+          "sha256": "1b68ecfcfb8e3beabe47e0b94cf374fe4550945ee235da763e28f91bfe022b68"
+        },
+        "apps/api/src/fsrs_cards_api/modules/import_export/schemas.py": {
+          "status": "M",
+          "sha256": "8301b28a9e442091418a858eb70274a5d4c5ad479b3f66a6d20b092c7905f9ea"
+        },
+        "apps/api/src/fsrs_cards_api/modules/import_export/service.py": {
+          "status": "M",
+          "sha256": "3bda121179b8c70e91d25d923fc0651534ca002bd456c015c4b95f91407e0e6e"
+        },
+        "apps/api/src/fsrs_cards_api/shared/errors.py": {
+          "status": "M",
+          "sha256": "f469dbd80bc75e77761594b20c6c6880bdda6c28699b9b5d95f5eb9bd8d9a149"
+        },
+        "apps/api/tests/integration/transfer/test_transfer.py": {
+          "status": "M",
+          "sha256": "25aaf94dc82da257d3492f0e24d98848758eea47f3d4388d0a139917d420fa68"
+        },
+        "apps/workbench/e2e/shell.spec.ts": {
+          "status": "M",
+          "sha256": "76916ac7d3d30f654c961cd5568f8a88133a6a54fd5ef0bdc857b8e8e34e7b77"
+        },
+        "apps/workbench/src/noteEditor/NoteEditor.tsx": {
+          "status": "M",
+          "sha256": "e0df418ef6357a68b4d492c0186ce5d57b49b4cdb25b0c0e84ae573670e055aa"
+        },
+        "apps/workbench/src/panels/browse/BrowsePanel.tsx": {
+          "status": "M",
+          "sha256": "0fd8dabff0618d0e75245170c86dbca9fe286c59d408efeaa964327f0cae96f4"
+        },
+        "apps/workbench/src/panels/browse/savedSearches.ts": {
+          "status": "M",
+          "sha256": "05d461d1073566f2117e14538cddf48d00275eff64745a21ad3879a8157368ce"
+        },
+        "apps/workbench/src/panels/transfer/TransferPanel.tsx": {
+          "status": "M",
+          "sha256": "c64c5f59f1e9dba380880bb4c136e5196ece4d10e069f25762304893c2c7e519"
+        },
+        "apps/workbench/src/panels/transfer/exportScopes.ts": {
+          "status": "??",
+          "sha256": "6e37c1090a8a71921922f4f4809ff570a55f86cf5ac48585c72b6a7970b07215"
+        },
+        "apps/workbench/src/platform/download.ts": {
+          "status": "??",
+          "sha256": "867b70f90f25e3cdd9c9594c1c4080cf2f0754f585909061263aa8fe1c6aa345"
+        },
+        "apps/workbench/src/shell/DeckTree.tsx": {
+          "status": "M",
+          "sha256": "e10852aeb560810b8a8c3b4cc951f8648a21d65bae93cab09291349a1538fcd3"
+        },
+        "apps/workbench/src/shell/ExportMenu.module.css": {
+          "status": "??",
+          "sha256": "6487b4b1452b798788d0e5729e2413fc7b8be8558a830afb9d99a46427a28d41"
+        },
+        "apps/workbench/src/shell/ExportMenu.tsx": {
+          "status": "??",
+          "sha256": "c63447b0d0e38419775da25269b27b0e04ddab3f6ba2bfc901c463a1b7358556"
+        },
+        "apps/workbench/src/shell/Workbench.tsx": {
+          "status": "M",
+          "sha256": "f0faf76c9c518ac7fde78193dd4697629c3d3419a74e4cd24a078fda3f61d19f"
+        },
+        "apps/workbench/src/shell/browseSelection.ts": {
+          "status": "??",
+          "sha256": "12cef2c1fd939c2335917af590ce4e075a2a679ffb52975d9e7a34dfac42b258"
+        },
+        "apps/workbench/src/shell/events.ts": {
+          "status": "M",
+          "sha256": "dcc7807070ddb80dcb7d421b5dac1b4aa0e26e11f88bef642da300e652b516e8"
+        },
+        "apps/workbench/src/shell/savedSearches.ts": {
+          "status": "??",
+          "sha256": "a100d3fccc3219e497eb02de12bc3be6fd788b372c4dcbac6cdf50dece24b70f"
+        },
+        "apps/workbench/src/shell/transferExport.ts": {
+          "status": "??",
+          "sha256": "a2bfbbba4bd86b59d1efa3bec13cdbc2cf4bb2437d98df3441fe08330654790d"
+        },
+        "apps/workbench/tests/exportScopes.test.ts": {
+          "status": "??",
+          "sha256": "3f5deed71c7d5cf648d55e0c16a8acb35a94fb87c2dc6e0de1cc16545e6680a3"
+        },
+        "docs/architecture/database.md": {
+          "status": "M",
+          "sha256": "f12319b8644bef0d9c58a02c2c8e7cb2c1ff66e83ac8215f018113298565347a"
+        },
+        "docs/architecture/overview.md": {
+          "status": "M",
+          "sha256": "91255f1b7fd2305e6bbe15335b76d063ce56f497eaf1cca67abf3fd7a494b94a"
+        },
+        "docs/architecture/synchronization.md": {
+          "status": "M",
+          "sha256": "5941b89f8e5e4628d9e1833558c4609f51e900f06f37719e6da28667f93a08ca"
+        },
+        "docs/architecture/workbench.md": {
+          "status": "M",
+          "sha256": "47f7c458126903f5f4522bb85b955ad6e86d6edd17d903039137d2b0249798d0"
+        },
+        "docs/contracts/openapi.v1.json": {
+          "status": "M",
+          "sha256": "a442f0e1853674958af79defe10bedd0a5e9aa05a2ff1cd3a40ee350dcbb8381"
+        },
+        "docs/decisions/0054-library-json-v2-and-positional-csv-export.md": {
+          "status": "M",
+          "sha256": "e0165e828c7a1e14a98c818ea00a1745c2dad9205079198209f39596a1ce4ba3"
+        },
+        "docs/decisions/0055-scoped-export-levels.md": {
+          "status": "??",
+          "sha256": "c69ed7b572e4a6ecfbe882264c80d594b6260115153824f9987353d6aa3e3f52"
+        },
+        "docs/help/transfer.md": {
+          "status": "M",
+          "sha256": "5f9ba6a88fce569f60b86050026ae694e0ae63d2b1bb3d89540747ed3699f1f1"
+        },
+        "docs/product/PROJECT_BRIEF.md": {
+          "status": "M",
+          "sha256": "1e3a085142a18593248efd0255cb0195a473c2b93735a68f556b55fdce901357"
+        },
+        "docs/tasks/slice-roadmap.md": {
+          "status": "M",
+          "sha256": "362a6e4ec28fa6730b4f5ec9087e3d4a29b072bc2ca58f12ed96af0e31b2ebfa"
+        },
+        "packages/api-client/src/client.ts": {
+          "status": "M",
+          "sha256": "a8e670ec6090446ae38229d2026b0d0befe7ce38c1804f1f590146ea3e8e987e"
+        },
+        "packages/api-client/src/generated/schema.d.ts": {
+          "status": "M",
+          "sha256": "5ad6be9eb18b6ce6523c1c53b8a442a944fd0034e54f6940eb83bad4328a6829"
+        },
+        "packages/api-client/tests/client.test.ts": {
+          "status": "M",
+          "sha256": "4375956afb2438bd708f386ae2cf55419cda42e6f3ebb5747a72bdb5094ec378"
+        }
+      }
+    }
+  }
+}

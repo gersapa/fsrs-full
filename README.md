@@ -1,0 +1,212 @@
+# fsrs-full
+
+FSRS-6 **scheduling and parameter optimization, both implemented in Rust**, shipped
+as one Python package.
+
+```python
+from fsrs_core.adapters.fsrs import PyFsrsEngine      # Rust scheduler
+from fsrs_core.adapters.fsrs.optimizer import RustOptimizer   # Rust optimizer
+```
+
+The import package is still `fsrs_core`, so this is a drop-in replacement for
+`fsrs-core`: change the dependency, change nothing else.
+
+## Why it exists
+
+The scheduler used to live in this package and the optimizer lived in the consumer
+app. The core could therefore evolve without the optimizer, and did — the two drifted.
+Putting them in one folder would not have fixed that. What fixes it is that **the
+scheduling math and the optimization math live in the same Rust crate, in the same
+repository, behind the same version number, and are tested by the same suite**.
+
+## What it contains
+
+- **The complete FSRS-6 algorithm in Rust** — initial stability/difficulty, difficulty
+  update, short-term stability, forget and recall stability, retrievability, interval
+  calculation, and the full card state machine (Learning → Review → Relearning, step
+  advancement, graduation, lapses, fuzzing, validation).
+- **The parameter optimizer in Rust**, pinned to `fsrs = 6.6.2` — the exact crate
+  version bundled by `fsrs-rs-python 0.9.3` — with bit-identical output.
+- **Python keeps what is not FSRS**: DTOs, study-day and timezone arithmetic, the due
+  policy, services, ports, and persistence contracts. No `datetime`, timezone or UUID
+  ever crosses into Rust.
+
+## Install
+
+```console
+$ uv add fsrs-full          # or: pip install fsrs-full
+```
+
+From source (requires Rust 1.77+; the repository pins 1.97.0):
+
+```console
+$ uv sync --all-groups
+$ uv run maturin develop            # development build
+$ uv run maturin develop --release  # required before benchmarking
+$ uv build                          # wheel + sdist in dist/
+```
+
+## Quick start
+
+### Scheduling
+
+```python
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from fsrs_core.adapters.fsrs import PyFsrsEngine
+from fsrs_core.domain import Card, SchedulingPreset
+from fsrs_core.kernel.enums import Rating
+from fsrs_core.kernel.ids import UserId
+
+now = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
+user = UserId(uuid4())
+preset = SchedulingPreset.default(user, now=now)
+card = Card.new(user, preset.id, now)
+
+engine = PyFsrsEngine()
+for rating in Rating:
+    outcome = engine.review(card, rating, now, 0, 0, preset.scheduler, fuzzing=False)
+    print(rating.name, outcome.state_after.name, outcome.interval_days,
+          round(outcome.stability_after, 4))
+```
+
+`fuzzing=False` makes the result reproducible; production runs fuzz inside Rust.
+
+### Optimization
+
+```python
+from fsrs_core.adapters.fsrs.optimizer import RustOptimizer
+from fsrs_core.kernel.errors import InsufficientReviewHistory
+
+try:
+    fit = RustOptimizer().optimize(review_logs, preset.scheduler.parameters)
+except InsufficientReviewHistory as exc:      # fewer than 400 reviews, etc.
+    print(exc)
+else:
+    print(fit.parameters, fit.review_count, fit.card_count, fit.duration_ms)
+```
+
+The result is **not applied**. Optimizing never writes a due date, never reschedules a
+card and never persists a preset — it returns a 21-value vector and the caller decides
+what to do with it. That is deliberate: fitting is a pure computation over history.
+
+## Command line
+
+Two front ends over the same Rust core: `fsrs-full` (installed with the wheel) and
+`fsrs-full-cli` (standalone, `cargo build -p fsrs-full-cli --release`). Both read the
+same JSONL export and produce the same parameters; neither persists a fit.
+
+```console
+$ fsrs-full optimize --logs reviews.jsonl
+$ fsrs-full status   --logs reviews.jsonl
+$ fsrs-full schedule --card card.json --rating 3 --elapsed-days 10 --config config.json
+$ fsrs-full selfcheck
+```
+
+JSONL is one object per line:
+
+```json
+{"card_id": 7, "rating": 3, "review_time": "2026-01-01T09:00:00Z", "elapsed_study_days": 4}
+```
+
+`rating` is `1..4` (again … easy); `review_time` is ISO-8601 (naive is read as UTC);
+`duration_ms` is optional.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | success (including `status` below 400 reviews — that is a state, not an error) |
+| `1` | insufficient review history |
+| `2` | invalid input |
+| `3` | the native extension could not be loaded |
+| `4` | `selfcheck` or `compare` found a mismatch |
+
+`fsrs-full compare --logs FILE --against-reference` is a development tool: it replays
+the export through `py-fsrs` and the Rust engine and reports any difference. It needs
+the dev dependencies and is imported lazily.
+
+## Migrating from `fsrs-core`
+
+1. Point the dependency at `fsrs-full` instead of `fsrs-core`.
+2. Nothing else. The import package name, module paths and 45 public symbols the
+   consumer app uses are unchanged and covered by `tests/architecture/test_api_surface.py`.
+
+Two things to check in the caller, because they are application code, not library code:
+
+- **`fsrs_core.adapters.fsrs.engine.PyFsrsEngine` now IS the Rust engine.** The old
+  `py-fsrs` implementation moved to `fsrs_core.adapters.fsrs.reference_engine` and is
+  for parity tests only. The name `PyFsrsEngine` was kept so imports do not change.
+- **Delete the app's own optimizer adapter.** If the consumer keeps a module that does
+  `from fsrs_rs_python import FSRS, FSRSItem, FSRSReview`, swapping the dependency
+  leaves two optimizers in the process and the original drift problem intact. Replace
+  it with `fsrs_core.adapters.fsrs.optimizer.RustOptimizer`, which reproduces the same
+  three error messages, the same 400/1,000 thresholds and the same due rule.
+
+`py-fsrs` is a **dev dependency only** from this version onward. `import fsrs_core`
+does not import it, and a test asserts that.
+
+## Performance
+
+Measured on an i7-1185G7, release build, 1,000,000 `review()` calls:
+
+| | old adapter (`py-fsrs`) | `fsrs-full` | ratio |
+|---|---|---|---|
+| scheduler | 73.4 s | 23.4 s | **3.13×** |
+
+The optimizer runs at **parity** with `fsrs-rs-python`, not faster, and that is
+structural: both call the same `fsrs 6.6.2` training loop, so only the Python glue
+around it can differ. What did improve is that it needs **no torch** and no separate
+package. See `docs/parity-report.md` for the full measurements and their noise band.
+
+## Development
+
+```console
+$ uv sync --all-groups
+$ uv run maturin develop --release      # --release: benchmarks measure this build
+$ uv run pytest                         # 455 tests
+$ uv run mypy
+$ uv run ruff check
+$ cargo test --workspace
+$ cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Parity suites are the contract and must never be weakened:
+
+```console
+$ uv run pytest tests/parity -v                      # scheduler, optimizer, adversarial
+$ uv run python benchmarks/bench_scheduler.py
+$ uv run python benchmarks/bench_optimizer.py --repeat 25
+$ uv run python scripts/check_a10.py                 # reference repos untouched
+```
+
+## Package layout
+
+```text
+crates/
+  fsrs-full-core/   all FSRS-6 math: params, memory, scheduler, fuzz, optimizer, policy
+  fsrs-full-py/     PyO3 bindings -> fsrs_core._native
+  fsrs-full-cli/    standalone batch binary
+src/fsrs_core/
+  kernel/           IDs, enums, StudyDay, StudyCalendar, Clock, errors, defaults
+  domain/           Card, ReviewLog, SchedulingPreset, UserSettings, optimizer DTOs
+  ports/            SchedulerEngine, ParameterOptimizer, repositories, UnitOfWork
+  application/      effective config, due/queue policy, services, replay, optimizer service
+  adapters/fsrs/    Rust engine + optimizer, py-fsrs mapping, reference engine (dev only)
+  adapters/memory/  dict-backed store for tests
+  testing/          reusable repository contract suite
+  cli/              fsrs-full entry point, demo, compare, selfcheck
+```
+
+## Docs
+
+- [`docs/architecture.md`](docs/architecture.md) — layering, the Rust/Python boundary,
+  the parity contract, study-day semantics, review and queue flow.
+- [`docs/optimization.md`](docs/optimization.md) — thresholds, the due rule, item
+  construction, and why optimization never touches your cards.
+- [`docs/parity-report.md`](docs/parity-report.md) — what was verified against what,
+  with the benchmark methodology.
+- [`docs/db-contract.md`](docs/db-contract.md) — what a persistent store must implement.
+
+## Licence
+
+MIT, preserved from [`fsrs-core`](https://github.com/open-spaced-repetition/fsrs-core).

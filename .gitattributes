@@ -1,0 +1,7 @@
+# Line endings. Fixtures are byte-sensitive: the corpus is compared by content and
+# hashed for the A10 baseline, so git must never rewrite their line endings.
+* text=auto eol=lf
+*.jsonl -text
+*.csv -text
+*.pyd binary
+*.whl binary

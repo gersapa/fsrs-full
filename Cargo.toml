@@ -1,0 +1,46 @@
+# FSRS Full — Rust workspace.
+#
+# Layout:
+#   crates/fsrs-full-core  pure Rust: FSRS-6 formulas, state machine, optimizer
+#   crates/fsrs-full-py    PyO3 cdylib, imported as `fsrs_core._native`
+#   crates/fsrs-full-cli   batch binary `fsrs-full-cli`
+#
+# The Python wheel is built from `crates/fsrs-full-py` by maturin; see
+# `[tool.maturin]` in `pyproject.toml`.
+
+[workspace]
+resolver = "2"
+members = ["crates/fsrs-full-core", "crates/fsrs-full-py", "crates/fsrs-full-cli"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+
+[workspace.dependencies]
+# Pinned exactly: this is the version bundled by `fsrs-rs-python 0.9.3`, whose
+# output the optimizer must reproduce bit for bit.
+fsrs = "=6.6.2"
+rand = "0.9"
+thiserror = "2"
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py311"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Timestamp parsing/ordering for the batch CLI. `std` is enough: no time-zone
+# database, no clock -- the CLI only needs to compare ISO-8601 instants.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+assert_cmd = "~2.1"
+fsrs-full-core = { path = "crates/fsrs-full-core", version = "0.2.0" }
+
+# The optimizer's output must be bit-identical to `fsrs-rs-python 0.9.3`, whose
+# wheel ships LLVM-optimized code. At `opt-level = 0` the trainer's float
+# expressions are code-generated differently (FMA contraction, vectorization) and
+# the fit drifts by one ulp per affected weight on corpora of a few thousand
+# reviews -- visible in tests/parity/test_optimizer_parity.py. Compiling the
+# `fsrs` crate optimized even in a dev build keeps `maturin develop` and
+# `maturin develop --release` numerically identical. This is a property of the
+# dependency, not of our code: nothing here is hand-written float math.
+[profile.dev.package.fsrs]
+opt-level = 3

@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environments and caches
+.venv/
+.uv-cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local Claude settings (the project instructions are committed)
+.claude/settings.local.json
+
+# Parity fixtures (generated; the corpus and golden dumps are hundreds of MB).
+# `ulp_probe.csv` is the exception: it is small, and `cargo test` reads it.
+tests/parity/fixtures/*
+!tests/parity/fixtures/ulp_probe.csv
+
+# Rust
+target/
+
+# Native extension built into the source tree by `maturin develop`.
+# The hand-written type stub stays tracked.
+src/fsrs_core/_native.*
+!src/fsrs_core/_native.pyi

@@ -1,0 +1,393 @@
+//! The FSRS-6 memory formulas, ported from `py-fsrs 6.3.2` `Scheduler`.
+//!
+//! All arithmetic is `f64`; the optimizer is the only place that uses `f32`.
+//! Three traps matter and are documented on the functions that hit them:
+//!
+//! * `math.e ** x` is **not** interchangeable with `x.exp()`; the port uses
+//!   `std::f64::consts::E.powf(x)` at the same sites. The `ulp_probe` binary
+//!   proves that `E.powf` reproduces `math.e ** x` bit for bit on this platform.
+//! * Every `round()` in the reference is Python's round-half-to-even.
+//! * Clamping (`clamp_stability`, `clamp_difficulty`) is not optional.
+//!
+//! Every expression below keeps the reference's *evaluation order*, not just its
+//! algebra: floating-point addition and multiplication are not associative, so
+//! `a * b * c` must not become `a * (b * c)`.
+
+use crate::params::{SchedulerParams, MAX_DIFFICULTY, MIN_DIFFICULTY, STABILITY_MIN};
+use crate::types::Rating;
+
+/// Euler's number, spelled out because `py-fsrs` writes `math.e ** x`.
+const E: f64 = std::f64::consts::E;
+
+/// Clamp a stability to [`STABILITY_MIN`] (`max(s, 0.001)`).
+pub fn clamp_stability(stability: f64) -> f64 {
+    stability.max(STABILITY_MIN)
+}
+
+/// Clamp a difficulty into `[MIN_DIFFICULTY, MAX_DIFFICULTY]`.
+///
+/// Equivalent to the reference's `min(max(d, 1.0), 10.0)` for every finite
+/// value; the bounds are compile-time constants so `clamp` cannot panic here.
+pub fn clamp_difficulty(difficulty: f64) -> f64 {
+    difficulty.clamp(MIN_DIFFICULTY, MAX_DIFFICULTY)
+}
+
+/// Stability of a card's very first review: `clamp_stability(w[grade - 1])`.
+pub fn initial_stability(params: &SchedulerParams, rating: Rating) -> f64 {
+    clamp_stability(params.weights[usize::from(rating.as_u8()) - 1])
+}
+
+/// Difficulty of a card's very first review.
+///
+/// Reference: `w[4] - (math.e ** (w[5] * (grade - 1))) + 1`, i.e. the subtraction
+/// happens before the `+ 1`.
+///
+/// `clamp = false` is used by [`next_difficulty`] to recompute the same quantity
+/// unclamped, exactly as the reference does.
+pub fn initial_difficulty(params: &SchedulerParams, rating: Rating, clamp: bool) -> f64 {
+    let exponent = params.weights[5] * (f64::from(rating.as_u8()) - 1.0);
+    let value = params.weights[4] - E.powf(exponent) + 1.0;
+    if clamp {
+        clamp_difficulty(value)
+    } else {
+        value
+    }
+}
+
+/// Difficulty after a review of an already-known card.
+///
+/// Reference `_next_difficulty`:
+///
+/// ```text
+/// arg1  = initial_difficulty(Easy, clamp=False)
+/// delta = -(w[6] * (grade - 3))
+/// arg2  = difficulty + (10 - difficulty) * delta / 9
+/// w[7] * arg1 + (1 - w[7]) * arg2      # mean reversion, then clamp
+/// ```
+pub fn next_difficulty(params: &SchedulerParams, difficulty: f64, rating: Rating) -> f64 {
+    let weights = &params.weights;
+
+    let arg1 = initial_difficulty(params, Rating::Easy, false);
+
+    let delta = -(weights[6] * (f64::from(rating.as_u8()) - 3.0));
+    let linear_damping = (10.0 - difficulty) * delta / 9.0;
+    let arg2 = difficulty + linear_damping;
+
+    let mean_reversion = weights[7] * arg1 + (1.0 - weights[7]) * arg2;
+
+    clamp_difficulty(mean_reversion)
+}
+
+/// Stability change for a same-day review (learning/relearning steps).
+///
+/// Reference `_short_term_stability`:
+///
+/// ```text
+/// inc = (math.e ** (w[17] * (grade - 3 + w[18]))) * (s ** -w[19])
+/// if grade in (Hard, Good, Easy): inc = max(inc, 1.0)
+/// clamp_stability(s * inc)
+/// ```
+pub fn short_term_stability(params: &SchedulerParams, stability: f64, rating: Rating) -> f64 {
+    let weights = &params.weights;
+
+    let exponent = weights[17] * (f64::from(rating.as_u8()) - 3.0 + weights[18]);
+    let mut increase = E.powf(exponent) * stability.powf(-weights[19]);
+
+    if rating != Rating::Again {
+        increase = increase.max(1.0);
+    }
+
+    clamp_stability(stability * increase)
+}
+
+/// Stability after a lapse (rating `Again` on a review-state card).
+///
+/// Reference `_next_forget_stability`:
+///
+/// ```text
+/// long  = w[11] * d ** -w[12] * ((s + 1) ** w[13] - 1) * (math.e ** ((1 - r) * w[14]))
+/// short = s / (math.e ** (w[17] * w[18]))
+/// min(long, short)
+/// ```
+pub fn forget_stability(
+    params: &SchedulerParams,
+    difficulty: f64,
+    stability: f64,
+    retrievability: f64,
+) -> f64 {
+    let weights = &params.weights;
+
+    let long_term = weights[11]
+        * difficulty.powf(-weights[12])
+        * ((stability + 1.0).powf(weights[13]) - 1.0)
+        * E.powf((1.0 - retrievability) * weights[14]);
+
+    let short_term = stability / E.powf(weights[17] * weights[18]);
+
+    long_term.min(short_term)
+}
+
+/// Stability after a successful review of a review-state card.
+///
+/// Reference `_next_recall_stability`:
+///
+/// ```text
+/// hard = w[15] if grade == Hard else 1
+/// easy = w[16] if grade == Easy else 1
+/// s * (1 + (math.e ** w[8]) * (11 - d) * (s ** -w[9])
+///        * (math.e ** ((1 - r) * w[10]) - 1) * hard * easy)
+/// ```
+pub fn recall_stability(
+    params: &SchedulerParams,
+    difficulty: f64,
+    stability: f64,
+    retrievability: f64,
+    rating: Rating,
+) -> f64 {
+    let weights = &params.weights;
+
+    // The reference multiplies by the *integer* `1` when the bonus does not
+    // apply; that is exact, so `1.0` is the same thing here.
+    let hard_penalty = if rating == Rating::Hard {
+        weights[15]
+    } else {
+        1.0
+    };
+    let easy_bonus = if rating == Rating::Easy {
+        weights[16]
+    } else {
+        1.0
+    };
+
+    stability
+        * (1.0
+            + E.powf(weights[8])
+                * (11.0 - difficulty)
+                * stability.powf(-weights[9])
+                * (E.powf((1.0 - retrievability) * weights[10]) - 1.0)
+                * hard_penalty
+                * easy_bonus)
+}
+
+/// Stability after any review of a known card: forget for `Again`, recall
+/// otherwise, then clamp.
+///
+/// Reference `_next_stability`. The clamp lives here, not in the two helpers, so
+/// this must stay the only public entry point for the "long-term" update. The
+/// reference's `raise ValueError(f"Unknown rating: {rating}")` cannot happen here
+/// because [`Rating`] is exhaustive.
+pub fn next_stability(
+    params: &SchedulerParams,
+    difficulty: f64,
+    stability: f64,
+    retrievability: f64,
+    rating: Rating,
+) -> f64 {
+    let value = if rating == Rating::Again {
+        forget_stability(params, difficulty, stability, retrievability)
+    } else {
+        recall_stability(params, difficulty, stability, retrievability, rating)
+    };
+    clamp_stability(value)
+}
+
+/// Retrievability after `elapsed_engine_days` days at `stability`.
+///
+/// Reference: `(1 + FACTOR * elapsed / stability) ** DECAY`, with
+/// `elapsed = max(0, (now - last_review).days)`. The clamp cannot bite here
+/// because `elapsed_engine_days` is unsigned: the Python layer already applied
+/// the study-calendar clamp before calling in.
+///
+/// Returns `0.0` when `stability` is `None` (a never-reviewed card), matching the
+/// reference's `if card.last_review is None or card.stability is None: return 0`.
+pub fn retrievability(
+    params: &SchedulerParams,
+    stability: Option<f64>,
+    elapsed_engine_days: u32,
+) -> f64 {
+    let Some(stability) = stability else {
+        return 0.0;
+    };
+    let factor = params.factor();
+    let decay = params.decay();
+    let base = 1.0 + factor * f64::from(elapsed_engine_days) / stability;
+    base.powf(decay)
+}
+
+/// Round a pre-rounding interval in days the way Python's `round()` does.
+///
+/// Trap T1: Python rounds half to **even**; `f64::round()` rounds half away from
+/// zero and `as i64` truncates. Neither is acceptable.
+fn round_days(raw: f64) -> i64 {
+    raw.round_ties_even() as i64
+}
+
+/// The next review interval in whole days for a given stability.
+///
+/// Reference `_next_interval`:
+///
+/// ```text
+/// ivl = (s / FACTOR) * (retention ** (1 / DECAY) - 1)
+/// round(ivl)            # Python round: half to even
+/// max(ivl, 1)           # at least one day
+/// min(ivl, maximum_interval)
+/// ```
+pub fn next_interval(params: &SchedulerParams, stability: f64) -> u32 {
+    let factor = params.factor();
+    let decay = params.decay();
+
+    let raw = (stability / factor) * (params.desired_retention.powf(1.0 / decay) - 1.0);
+
+    // `round_days` yields an integer; `max`/`min` then match the reference's
+    // `max(ivl, 1)` / `min(ivl, maximum_interval)`.
+    let rounded = round_days(raw);
+    let clamped = rounded.max(1).min(i64::from(params.maximum_interval));
+    clamped as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::default_params;
+
+    fn params() -> SchedulerParams {
+        default_params()
+    }
+
+    #[test]
+    fn clamping_matches_the_reference() {
+        assert_eq!(clamp_stability(-1.0), STABILITY_MIN);
+        assert_eq!(clamp_stability(0.0005), STABILITY_MIN);
+        assert_eq!(clamp_stability(3.0), 3.0);
+        assert_eq!(clamp_difficulty(-4.0), MIN_DIFFICULTY);
+        assert_eq!(clamp_difficulty(11.0), MAX_DIFFICULTY);
+        assert_eq!(clamp_difficulty(5.5), 5.5);
+    }
+
+    #[test]
+    fn initial_stability_reads_the_matching_weight() {
+        let params = params();
+        for rating in Rating::ALL {
+            let expected = clamp_stability(params.weights[usize::from(rating.as_u8()) - 1]);
+            assert_eq!(initial_stability(&params, rating), expected);
+        }
+        // Default weights: w[0] = 0.212, w[3] = 8.2956.
+        assert_eq!(initial_stability(&params, Rating::Again), 0.212);
+        assert_eq!(initial_stability(&params, Rating::Easy), 8.2956);
+    }
+
+    #[test]
+    fn initial_difficulty_clamps_only_when_asked() {
+        let params = params();
+        // w[4] = 6.4133, w[5] = 0.8334.
+        let again = 6.4133 - std::f64::consts::E.powf(0.8334 * 0.0) + 1.0;
+        assert_eq!(initial_difficulty(&params, Rating::Again, false), again);
+        // 6.4133 - 1 + 1 is inside [1, 10], so clamping changes nothing.
+        assert_eq!(initial_difficulty(&params, Rating::Again, true), again);
+        assert_eq!(again, 6.4133);
+
+        let easy = 6.4133 - std::f64::consts::E.powf(0.8334 * 3.0) + 1.0;
+        assert_eq!(initial_difficulty(&params, Rating::Easy, false), easy);
+        // ... while the Easy value is far below the floor.
+        assert_eq!(initial_difficulty(&params, Rating::Easy, true), 1.0);
+    }
+
+    #[test]
+    fn next_difficulty_moves_away_from_the_rating() {
+        let params = params();
+        let easy = next_difficulty(&params, 5.0, Rating::Easy);
+        let good = next_difficulty(&params, 5.0, Rating::Good);
+        let again = next_difficulty(&params, 5.0, Rating::Again);
+        assert!(
+            easy < good,
+            "easy {easy} should lower difficulty below {good}"
+        );
+        assert!(
+            again > good,
+            "again {again} should raise difficulty above {good}"
+        );
+        assert!((MIN_DIFFICULTY..=MAX_DIFFICULTY).contains(&easy));
+        assert!((MIN_DIFFICULTY..=MAX_DIFFICULTY).contains(&again));
+    }
+
+    #[test]
+    fn short_term_stability_never_shrinks_on_success() {
+        let params = params();
+        for rating in [Rating::Hard, Rating::Good, Rating::Easy] {
+            let next = short_term_stability(&params, 5.0, rating);
+            assert!(next >= 5.0, "{rating:?} shrank stability: {next}");
+        }
+        // Again has no floor.
+        let again = short_term_stability(&params, 5.0, Rating::Again);
+        assert!(again < 5.0);
+    }
+
+    #[test]
+    fn retrievability_of_new_card_is_zero() {
+        assert_eq!(retrievability(&params(), None, 10), 0.0);
+    }
+
+    #[test]
+    fn retrievability_is_about_ninety_percent_at_the_interval() {
+        let params = params();
+        let interval = next_interval(&params, 10.0) as f64;
+        let value = retrievability(&params, Some(10.0), interval as u32);
+        assert!((value - 0.9).abs() < 0.01, "r = {value}");
+        // Zero elapsed days is certainty.
+        let fresh = retrievability(&params, Some(10.0), 0);
+        assert!((fresh - 1.0).abs() < 1e-12, "r = {fresh}");
+    }
+
+    #[test]
+    fn next_interval_is_at_least_one_day_and_respects_the_cap() {
+        let mut params = params();
+        assert_eq!(next_interval(&params, 0.001), 1);
+        params.maximum_interval = 5;
+        assert_eq!(next_interval(&params, 10_000.0), 5);
+    }
+
+    #[test]
+    fn next_interval_rounds_ties_to_even() {
+        // Trap T1: 2.5 -> 2, 3.5 -> 4, 0.5 -> 0, 1.5 -> 2. Python's round().
+        for (raw, expected) in [
+            (2.5_f64, 2_i64),
+            (3.5, 4),
+            (4.5, 4),
+            (1.5, 2),
+            (0.5, 0),
+            (-0.5, 0),
+            (2.4, 2),
+            (2.6, 3),
+        ] {
+            assert_eq!(round_days(raw), expected, "raw {raw}");
+        }
+        // The same ties are *not* what f64::round() or an `as i64` cast produce.
+        assert_ne!(2.5_f64.round() as i64, round_days(2.5));
+        assert_eq!(2.9_f64 as i64, 2);
+    }
+
+    #[test]
+    fn forget_stability_is_capped_by_the_short_term_term() {
+        let params = params();
+        let long = forget_stability(&params, 5.0, 10.0, 0.9);
+        let cap = 10.0 / std::f64::consts::E.powf(params.weights[17] * params.weights[18]);
+        assert!(long <= cap);
+        assert!(long > 0.0);
+    }
+
+    #[test]
+    fn recall_stability_orders_hard_good_easy() {
+        let params = params();
+        let hard = recall_stability(&params, 5.0, 10.0, 0.9, Rating::Hard);
+        let good = recall_stability(&params, 5.0, 10.0, 0.9, Rating::Good);
+        let easy = recall_stability(&params, 5.0, 10.0, 0.9, Rating::Easy);
+        assert!(hard < good && good < easy, "{hard} {good} {easy}");
+    }
+
+    #[test]
+    fn next_stability_clamps_after_the_formula() {
+        let params = params();
+        let value = next_stability(&params, 10.0, 0.001, 0.0, Rating::Again);
+        assert_eq!(value, STABILITY_MIN);
+    }
+}

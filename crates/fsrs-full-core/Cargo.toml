@@ -1,0 +1,19 @@
+[package]
+name = "fsrs-full-core"
+description = "FSRS-6 scheduling math, card state machine and parameter optimizer, in pure Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "fsrs_full_core"
+path = "src/lib.rs"
+
+[dependencies]
+fsrs = { workspace = true }
+rand = { workspace = true }
+thiserror = { workspace = true }
+
+[features]
+default = []

@@ -1,0 +1,21 @@
+[package]
+name = "fsrs-full-cli"
+description = "Batch command-line interface for the FSRS Full core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "fsrs-full-cli"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+fsrs-full-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+assert_cmd = { workspace = true }

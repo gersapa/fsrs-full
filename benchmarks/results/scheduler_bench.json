@@ -1,0 +1,54 @@
+{
+  "baseline": "ReferencePyFsrsEngine (a fresh py-fsrs Scheduler per review call)",
+  "build_profile": "likely-release",
+  "build_profile_note": "_native.pyd is 495616 bytes",
+  "calls": 1000000,
+  "cpu_time_ratio": 3.11,
+  "criterion": "A7",
+  "interleaved": true,
+  "machine": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz",
+    "logical_cpus": 8,
+    "native_version": "0.2.0",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.6",
+    "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)"
+  },
+  "passes": true,
+  "repeat": 5,
+  "results": [
+    {
+      "calls": 1000000,
+      "calls_per_second": 13632,
+      "label": "reference (PyFsrsEngine, Scheduler per call)",
+      "median_cpu_seconds": 70.9375,
+      "median_seconds": 73.3565,
+      "min_seconds": 68.965,
+      "repeat": 5,
+      "runs_seconds": [
+        99.1522,
+        96.8768,
+        73.3565,
+        68.965,
+        70.7964
+      ]
+    },
+    {
+      "calls": 1000000,
+      "calls_per_second": 42652,
+      "label": "rust (RustFsrsEngine)",
+      "median_cpu_seconds": 22.8125,
+      "median_seconds": 23.4458,
+      "min_seconds": 20.114,
+      "repeat": 5,
+      "runs_seconds": [
+        33.1106,
+        23.4458,
+        20.114,
+        23.4315,
+        24.738
+      ]
+    }
+  ],
+  "rust_vs_reference_ratio": 3.129
+}

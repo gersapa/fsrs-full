@@ -1,0 +1,89 @@
+{
+  "fsrs_core": [
+    "__version__"
+  ],
+  "fsrs_core.adapters.fsrs.engine": [
+    "PyFsrsEngine"
+  ],
+  "fsrs_core.application.effective_config": [
+    "EffectiveConfigResolver"
+  ],
+  "fsrs_core.application.review_service": [
+    "ReviewService"
+  ],
+  "fsrs_core.application.stats_service": [
+    "StatsService"
+  ],
+  "fsrs_core.domain.card": [
+    "Card"
+  ],
+  "fsrs_core.domain.config": [
+    "DailyLimits",
+    "SchedulerConfig"
+  ],
+  "fsrs_core.domain.dto": [
+    "LapseCounts",
+    "RatingCounts",
+    "ReviewPreview",
+    "ReviewResult",
+    "StatsSummary"
+  ],
+  "fsrs_core.domain.overrides": [
+    "RetentionSource"
+  ],
+  "fsrs_core.domain.preset": [
+    "SchedulingPreset"
+  ],
+  "fsrs_core.domain.review_log": [
+    "ReviewLog"
+  ],
+  "fsrs_core.domain.settings": [
+    "UserSettings"
+  ],
+  "fsrs_core.kernel.clock": [
+    "Clock",
+    "SystemClock"
+  ],
+  "fsrs_core.kernel.enums": [
+    "Rating",
+    "State"
+  ],
+  "fsrs_core.kernel.errors": [
+    "CardNotFound",
+    "ConcurrencyConflict",
+    "DailyLimitExceeded",
+    "DuplicateReview",
+    "FsrsCoreError",
+    "InvalidReviewTime",
+    "PresetInUse",
+    "PresetNotFound",
+    "SettingsNotFound",
+    "ValidationError"
+  ],
+  "fsrs_core.kernel.ids": [
+    "CardId",
+    "PresetId",
+    "ReviewLogId",
+    "UserId"
+  ],
+  "fsrs_core.kernel.study_calendar": [
+    "StudyCalendar"
+  ],
+  "fsrs_core.kernel.study_day": [
+    "StudyDay"
+  ],
+  "fsrs_core.ports.repositories": [
+    "CardRepository",
+    "DailySlotKind",
+    "PresetRepository",
+    "ReviewLogRepository",
+    "UserSettingsRepository"
+  ],
+  "fsrs_core.ports.scheduler_engine": [
+    "SchedulerEngine"
+  ],
+  "fsrs_core.ports.unit_of_work": [
+    "UnitOfWork",
+    "UnitOfWorkFactory"
+  ]
+}
