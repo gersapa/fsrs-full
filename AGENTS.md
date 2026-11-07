@@ -8,6 +8,10 @@ This file is current project guidance. It replaced the original build plan once 
 build was finished; the plan's history lives in `docs/plans/progress/phase-0.md` …
 `phase-7.md`.
 
+**Process authority:** [`docs/SDLC-GOVERNANCE.md`](docs/SDLC-GOVERNANCE.md) governs how
+changes are scoped, verified, and released. Read it before starting a change; it is
+self-contained and does not depend on a sibling repository's governance.
+
 ---
 
 ## 1. Invariants — do not break these
@@ -120,6 +124,7 @@ benchmarks/                   bench_scheduler.py, bench_optimizer.py, results/
 docs/parity-report.md         what was verified against what, with noise analysis
 docs/optimization.md          thresholds, due rule, item construction
 docs/architecture.md          layering, the Rust/Python boundary, upstream sync
+docs/SDLC-GOVERNANCE.md       process authority: change classes, gates, risk register
 ```
 
 ## 6. Parity fixtures

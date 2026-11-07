@@ -179,6 +179,10 @@ $ uv run python benchmarks/bench_optimizer.py --repeat 25
 $ uv run python scripts/check_a10.py                 # reference repos untouched
 ```
 
+The committed CI workflow runs the same gate on Ubuntu, Windows, and macOS, plus a
+parity job that regenerates the reference corpus. Process, gates, and release policy
+are in [`docs/SDLC-GOVERNANCE.md`](docs/SDLC-GOVERNANCE.md).
+
 ## Package layout
 
 ```text
@@ -206,6 +210,8 @@ src/fsrs_core/
 - [`docs/parity-report.md`](docs/parity-report.md) — what was verified against what,
   with the benchmark methodology.
 - [`docs/db-contract.md`](docs/db-contract.md) — what a persistent store must implement.
+- [`docs/SDLC-GOVERNANCE.md`](docs/SDLC-GOVERNANCE.md) — process authority: change
+  classes, quality gates, parity rules, risk register, and release policy.
 
 ## Licence
 

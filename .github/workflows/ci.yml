@@ -1,0 +1,192 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  UV_LINK_MODE: copy
+
+jobs:
+  lint:
+    name: Lint and static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+          components: rustfmt, clippy
+
+      - name: Install Python dependencies
+        run: uv sync --all-groups --locked
+
+      - name: Ruff
+        run: uv run ruff check .
+
+      - name: Mypy
+        run: uv run mypy
+
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Version consistency
+        run: |
+          uv run python - <<'PY'
+          import pathlib
+          import re
+          import tomllib
+
+          root = pathlib.Path(".")
+          cargo = tomllib.loads((root / "Cargo.toml").read_text("utf-8"))["workspace"]["package"]["version"]
+          pyproject = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+          init = (root / "src" / "fsrs_core" / "__init__.py").read_text("utf-8")
+          match = re.search(r'^__version__\s*=\s*"([^"]+)"', init, re.MULTILINE)
+          assert match, "no __version__ assignment in src/fsrs_core/__init__.py"
+          python_version = match.group(1)
+          assert cargo == pyproject == python_version, (cargo, pyproject, python_version)
+          print(f"version {python_version} is consistent across Cargo.toml, pyproject.toml, and __init__.py")
+          PY
+
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.11"
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: windows-latest
+            python: "3.11"
+          - os: macos-latest
+            python: "3.11"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+
+      - name: Install dependencies
+        run: uv sync --all-groups --locked
+
+      - name: Build the native extension
+        run: uv run maturin develop
+
+      - name: Python tests (parity excluded)
+        run: uv run pytest --ignore=tests/parity
+
+      - name: Rust tests
+        run: cargo test --workspace
+
+  parity:
+    name: Parity (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+
+      - name: Install dependencies
+        run: uv sync --all-groups --locked
+
+      - name: Build the native extension (release)
+        run: uv run maturin develop --release
+
+      - name: Regenerate the reference golden corpus
+        run: uv run pytest tests/parity/test_scheduler_parity.py --write-golden -m slow
+
+      - name: Parity contract
+        run: uv run pytest tests/parity -v
+
+  build:
+    name: Build artifacts (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+
+      - name: Install dependencies
+        run: uv sync --all-groups --locked
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      - name: Smoke-test the built wheel
+        shell: bash
+        run: |
+          WHEEL="$(ls dist/*.whl)"
+          uv run --isolated --no-project --with "$WHEEL" python -c "import sys, fsrs_core; assert 'fsrs' not in sys.modules, 'import fsrs_core pulled in py-fsrs'; print(f'fsrs_core {fsrs_core.__version__} imported without py-fsrs')"
+          uv run --isolated --no-project --with "$WHEEL" fsrs-full selfcheck
+
+      - name: Build the standalone CLI
+        run: cargo build -p fsrs-full-cli --release
+
+      - name: Upload Python artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+      - name: Upload standalone CLI
+        uses: actions/upload-artifact@v4
+        with:
+          name: fsrs-full-cli-${{ matrix.os }}
+          path: target/release/fsrs-full-cli*
+          if-no-files-found: error

@@ -350,7 +350,9 @@ make an upstream change fail loudly rather than silently alter results.
 | **API/UI** | FastAPI or desktop/web UI |
 
 Cross-module workflows (article → cards, priority → queue, deck override → resolver)
-belong to the app/content/planning layers. This module never imports them.
+belong to the app/content/planning layers. This module never imports them. These
+modules belong to the consuming application or to separate repositories; they are not
+a roadmap for `fsrs-full`.
 
 Optimization used to be on this list. It now lives in `crates/fsrs-full-core`, which
 is the point of the package.

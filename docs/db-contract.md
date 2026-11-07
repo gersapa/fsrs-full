@@ -3,9 +3,9 @@
 ## Purpose and ownership
 
 This document describes what a separate DB module must implement to persist
-`fsrs-core` state. The DB module owns its schema, migrations, SQL/ORM, indexes,
-connection management, and transaction semantics. `fsrs-core` owns the port
-definitions, the domain entities, and the reusable contract test suite.
+`fsrs_core` state. The DB module owns its schema, migrations, SQL/ORM, indexes,
+connection management, and transaction semantics. The `fsrs_core` package owns
+the port definitions, the domain entities, and the reusable contract test suite.
 
 - Contract version: **1** (`CONTRACT_VERSION = 1` in the DB repo's own code).
 - No SQL, ORM, or migration code lives in this repository.
@@ -176,7 +176,7 @@ At minimum:
 ## Time
 
 The DB stores UTC `timestamptz` values and date labels. It never applies a
-timezone or day-start policy. `fsrs-core` computes `study_day`, `day_start_hour`,
+timezone or day-start policy. `fsrs_core` computes `study_day`, `day_start_hour`,
 `elapsed_study_days`, and `elapsed_engine_days` in Python and stores them.
 
 ## Error mapping
@@ -230,5 +230,6 @@ method is a breaking change and requires a coordinated update in both repos.
 - Per-deck overrides: the content module owns deck rows and supplies the
   resolved deck retention to `EffectiveConfigResolver`.
 - Cross-module transactions beyond sharing the concrete `UnitOfWork` object.
-- Optimizer storage: the optimizer is deferred; when added, store parameter sets
-  per preset with a version/hash and keep review logs grouped by `preset_id`.
+- Optimizer results: `fsrs_core` computes a 21-parameter vector and never
+  persists it. Applying or storing a fit is the caller's responsibility. A
+  shared optimizer-result store would be a new, separately versioned contract.
