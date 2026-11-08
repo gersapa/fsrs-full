@@ -195,3 +195,62 @@ def build_items(
     :returns: One ``[(rating, delta_t), ...]`` list per emitted item, in input
         order. Item order affects the fit, so it is never sorted.
     """
+
+def simulate(
+    config: dict[str, object],
+    weights: Sequence[float],
+    desired_retention: float,
+    seed: int | None = None,
+    existing_cards: Sequence[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    """Run the upstream aggregate simulator.
+
+    ``config`` combines the learner profile and the deck limits; see
+    :class:`fsrs_core.domain.simulation.SimulationProfile` and
+    :class:`~fsrs_core.domain.simulation.SimulationLimits` for the keys.
+
+    All floats are ``f32`` widened to Python ``float``. Day indices are relative
+    to simulation day 0. ``introduced_per_day`` is **cumulative**; the companion
+    ``new_introduced_per_day`` is its per-day difference. ``seed=None`` means the
+    upstream fixed seed 42, not "random".
+
+    ``simulate`` rejects NEW cards (``stability <= 1e-9``); represent them through
+    ``deck_size`` instead. Invalid probability rows raise ``ValueError`` rather
+    than panicking.
+    """
+
+def expected_workload(
+    config: dict[str, object],
+    weights: Sequence[float],
+    desired_retention: float,
+    existing_cards: Sequence[dict[str, object]] | None = None,
+) -> float:
+    """Deterministic expected study seconds over the horizon.
+
+    This is a dynamic-programming estimate, not a simulation. It ignores
+    ``learn_limit``/``review_limit`` and caps its stability grid at 365 days.
+    """
+
+def optimal_retention(
+    config: dict[str, object],
+    weights: Sequence[float],
+    existing_cards: Sequence[dict[str, object]] | None = None,
+) -> float:
+    """Brent search for the retention minimising seconds per memorised card.
+
+    Bounded to ``[0.70, 0.95]`` by the upstream crate. **Slow**: 16–180
+    simulations per evaluation, no cancellation. Do not call it on an
+    interactive path.
+    """
+
+def extract_simulator_config(
+    revlogs: Sequence[dict[str, object]],
+    day_cutoff_seconds: int,
+    smooth: bool = True,
+) -> dict[str, object]:
+    """Calibrate a learner profile from review logs.
+
+    Each revlog has ``id_ms``, ``card_id``, ``button_chosen`` (1–4),
+    ``review_kind`` (0 learning, 1 review, 2 relearning) and ``taken_millis``.
+    Only durations below 20 minutes contribute to cost calibration.
+    """

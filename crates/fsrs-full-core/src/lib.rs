@@ -28,6 +28,7 @@ pub mod params;
 pub mod policy;
 pub mod review;
 pub mod scheduler;
+pub mod simulation;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod types;
@@ -35,4 +36,8 @@ pub mod types;
 pub use crate::error::{FsrsError, FsrsResult};
 pub use crate::params::SchedulerParams;
 pub use crate::review::ReviewRecord;
+pub use crate::simulation::{
+    RevlogInput, SimulatedCard, SimulationDay, SimulationLimits, SimulationProfile,
+    SimulationSeries,
+};
 pub use crate::types::{CardState, MemoryState, Rating, ReviewInput, ReviewResult, SchedState};

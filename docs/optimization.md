@@ -158,6 +158,23 @@ $ fsrs-full status   --logs reviews.jsonl
 $ fsrs-full optimize --logs reviews.jsonl --format json --output next.json
 ```
 
+## Synthetic histories
+
+When there is no real corpus yet, or you want a reproducible regression case, the
+forecast side can generate one:
+
+```console
+$ fsrs-full synthetic-history --cards 500 --horizon 365 --seed 42 \
+    --format jsonl --output history.jsonl
+$ fsrs-full optimize --logs history.jsonl
+$ fsrs-full synthetic-history --cards 30 --horizon 60 --validate-optimizer
+```
+
+The history uses the same scheduler as production, so it includes learning steps,
+daily limits and study-day boundaries. `--validate-optimizer` exits 1 when the
+generated corpus is below the 400-review threshold. Nothing is persisted and the
+optimizer semantics are unchanged.
+
 ## Precision
 
 The scheduler is f64 because it mirrors `py-fsrs`. The optimizer is f32 because it

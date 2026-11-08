@@ -43,7 +43,9 @@ uv run maturin develop --release    # REQUIRED before benchmarking
 uv build                            # wheel + sdist into dist/
 
 # test
-uv run pytest                       # 455 tests, ~2 min
+uv run pytest                       # full suite, ~2 min
+uv run pytest tests/unit/application/test_forecast.py -v   # schedule forecasts
+uv run pytest tests/integration/test_cli_simulate.py -v     # deck export + commands
 uv run pytest tests/parity -v       # the parity contract; never weaken
 cargo test --workspace              # 11 CLI + 67 core + 3 ulp probe
 uv run mypy
@@ -82,6 +84,14 @@ measured.
 | A8 | optimizer **no material regression** (median ≥ 0.95×) and **no torch** |
 | A9 | `fsrs-full optimize` works end to end on a JSONL export |
 | A10 | nothing written outside this directory |
+| A11 | schedule forecasts are deterministic for a fixed seed and replicate count |
+| A12 | schedule forecasts honour study days, DST, learning steps and daily limits |
+| A13 | forecast results carry `method` and `assumptions`; schedule and upstream values are never averaged |
+| A14 | simulation is read-only: no `save`, `commit`, `claim_daily_slot` or schema change |
+| A15 | `simulate` and `optimal_retention` are bit-identical to `fsrs-rs-python 0.9.3` for the same config and seed |
+| A16 | invalid probability rows, zero deck/horizon and over-deck cards return `SimulationError`, never panic |
+| A17 | the upstream wrapper never sees a `datetime`, timezone or UUID; `fsrs = "=6.6.2"` stays pinned |
+| A18 | synthetic histories are deterministic for a fixed seed and their JSONL is accepted by `fsrs-full optimize` |
 
 **A7 was amended** to name the release build, because the original gate command built a
 debug extension and would have failed at 1.79× for no real reason.
@@ -113,11 +123,20 @@ reference, including its bugs.
 
 ```text
 crates/fsrs-full-core/src/    params, memory, scheduler, fuzz, optimizer, policy, review
-crates/fsrs-full-py/src/      the 7 PyO3 functions (fsrs_core._native)
+crates/fsrs-full-core/src/simulation.rs   upstream simulator wrapper (guards + plain DTOs)
+crates/fsrs-full-py/src/      the 11 PyO3 functions (fsrs_core._native)
 crates/fsrs-full-cli/         batch binary
 src/fsrs_core/_native.pyi     the native contract with units (microseconds!)
 src/fsrs_core/adapters/fsrs/  RustFsrsEngine, RustOptimizer, py-fsrs mapping,
                               reference_engine.py (dev only)
+src/fsrs_core/domain/simulation.py       forecast, scenario and retention DTOs
+src/fsrs_core/ports/simulation.py        aggregate simulator port
+src/fsrs_core/adapters/fsrs/simulation.py  RustSimulationEngine (native -> DTOs)
+src/fsrs_core/application/forecast_service.py  schedule, upstream and hybrid forecasts
+src/fsrs_core/application/simulation_service.py  thin port wrapper
+src/fsrs_core/application/elapsed.py     the shared elapsed-day rule
+src/fsrs_core/cli/deck.py                versioned deck export loader
+docs/simulation.md            assumptions, deck schema, responsive-cache design
 tests/parity/                 the contract: scheduler, optimizer, adversarial,
                               independent_differential
 benchmarks/                   bench_scheduler.py, bench_optimizer.py, results/

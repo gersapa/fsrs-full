@@ -14,7 +14,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyFloat, PyModule};
+use pyo3::types::{PyAnyMethods, PyDict, PyFloat, PyList, PyModule};
 
 use fsrs_full_core::fuzz;
 use fsrs_full_core::memory;
@@ -22,6 +22,7 @@ use fsrs_full_core::optimizer;
 use fsrs_full_core::params::{bound_violations, SchedulerParams, WEIGHT_COUNT};
 use fsrs_full_core::policy;
 use fsrs_full_core::scheduler;
+use fsrs_full_core::simulation::{RevlogInput, SimulatedCard, SimulationLimits, SimulationProfile};
 use fsrs_full_core::types::{CardState, MemoryState, Rating, ReviewInput, SchedState};
 use fsrs_full_core::FsrsError;
 
@@ -329,6 +330,361 @@ fn build_items(sequences: Vec<Vec<(u8, u32)>>) -> PyResult<Vec<Vec<(u8, u32)>>> 
         .collect())
 }
 
+// --------------------------------------------------------------------------- //
+// Simulation
+// --------------------------------------------------------------------------- //
+
+fn missing_key(key: &str) -> PyErr {
+    PyValueError::new_err(format!("simulation config is missing {key:?}"))
+}
+
+fn required<'py, T>(dict: &Bound<'py, PyDict>, key: &str) -> PyResult<T>
+where
+    T: for<'a> FromPyObject<'a, 'py, Error = PyErr>,
+{
+    match dict.get_item(key)? {
+        Some(value) => value.extract(),
+        None => Err(missing_key(key)),
+    }
+}
+
+fn optional<'py, T>(dict: &Bound<'py, PyDict>, key: &str) -> PyResult<Option<T>>
+where
+    T: for<'a> FromPyObject<'a, 'py, Error = PyErr>,
+{
+    match dict.get_item(key)? {
+        None => Ok(None),
+        Some(value) if value.is_none() => Ok(None),
+        Some(value) => Ok(Some(value.extract()?)),
+    }
+}
+
+fn fixed4(values: Vec<f64>, name: &str) -> PyResult<[f32; 4]> {
+    let array: [f64; 4] = values
+        .try_into()
+        .map_err(|_| PyValueError::new_err(format!("{name} must have 4 values")))?;
+    Ok(array.map(|value| value as f32))
+}
+
+fn fixed3(values: Vec<f64>, name: &str) -> PyResult<[f32; 3]> {
+    let array: [f64; 3] = values
+        .try_into()
+        .map_err(|_| PyValueError::new_err(format!("{name} must have 3 values")))?;
+    Ok(array.map(|value| value as f32))
+}
+
+fn matrix3x4(values: Vec<Vec<f64>>, name: &str) -> PyResult<[[f32; 4]; 3]> {
+    let rows: Vec<[f32; 4]> = values
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| fixed4(row, &format!("{name}[{index}]")))
+        .collect::<PyResult<Vec<_>>>()?;
+    rows.try_into()
+        .map_err(|_| PyValueError::new_err(format!("{name} must have 3 rows")))
+}
+
+fn profile_and_limits(
+    config: &Bound<'_, PyDict>,
+) -> PyResult<(SimulationProfile, SimulationLimits)> {
+    let profile = SimulationProfile {
+        first_rating_prob: fixed4(required(config, "first_rating_prob")?, "first_rating_prob")?,
+        review_rating_prob: fixed3(
+            required(config, "review_rating_prob")?,
+            "review_rating_prob",
+        )?,
+        learning_step_transitions: matrix3x4(
+            required(config, "learning_step_transitions")?,
+            "learning_step_transitions",
+        )?,
+        relearning_step_transitions: matrix3x4(
+            required(config, "relearning_step_transitions")?,
+            "relearning_step_transitions",
+        )?,
+        state_rating_costs: matrix3x4(
+            required(config, "state_rating_costs")?,
+            "state_rating_costs",
+        )?,
+        learning_step_count: required(config, "learning_step_count")?,
+        relearning_step_count: required(config, "relearning_step_count")?,
+    };
+    let limits = SimulationLimits {
+        deck_size: required(config, "deck_size")?,
+        learn_span_days: required(config, "learn_span_days")?,
+        max_cost_per_day_seconds: required::<f64>(config, "max_cost_per_day_seconds")? as f32,
+        maximum_interval_days: required::<f64>(config, "maximum_interval_days")? as f32,
+        learn_limit_per_day: optional(config, "learn_limit_per_day")?,
+        review_limit_per_day: optional(config, "review_limit_per_day")?,
+        new_cards_ignore_review_limit: required(config, "new_cards_ignore_review_limit")?,
+        suspend_after_lapses: optional(config, "suspend_after_lapses")?,
+    };
+    Ok((profile, limits))
+}
+
+fn card_from_dict(card: &Bound<'_, PyDict>) -> PyResult<SimulatedCard> {
+    Ok(SimulatedCard {
+        stability: required::<f64>(card, "stability")? as f32,
+        difficulty: required::<f64>(card, "difficulty")? as f32,
+        last_date: required::<f64>(card, "last_date")? as f32,
+        due: required::<f64>(card, "due")? as f32,
+        interval: required::<f64>(card, "interval")? as f32,
+        lapses: required(card, "lapses")?,
+        desired_retention: required::<f64>(card, "desired_retention")? as f32,
+    })
+}
+
+fn cards_from(py_cards: Option<&[Bound<'_, PyDict>]>) -> PyResult<Vec<SimulatedCard>> {
+    match py_cards {
+        None => Ok(Vec::new()),
+        Some(cards) => cards.iter().map(card_from_dict).collect(),
+    }
+}
+
+fn weights_f32(weights: &[f64]) -> Vec<f32> {
+    weights.iter().map(|value| *value as f32).collect()
+}
+
+fn simulation_py_error(error: FsrsError) -> PyErr {
+    match error {
+        FsrsError::Simulation(message) => PyValueError::new_err(message),
+        other => invalid_input(other),
+    }
+}
+
+/// Run the upstream aggregate simulator.
+#[pyfunction]
+#[pyo3(signature = (config, weights, desired_retention, seed=None, existing_cards=None))]
+fn simulate<'py>(
+    py: Python<'py>,
+    config: &Bound<'py, PyDict>,
+    weights: Vec<f64>,
+    desired_retention: f64,
+    seed: Option<u64>,
+    existing_cards: Option<Vec<Bound<'py, PyDict>>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let (profile, limits) = profile_and_limits(config)?;
+    let cards = match &existing_cards {
+        Some(cards) => cards_from(Some(cards.as_slice()))?,
+        None => Vec::new(),
+    };
+    let series = fsrs_full_core::simulation::simulate(
+        &weights_f32(&weights),
+        desired_retention as f32,
+        &profile,
+        &limits,
+        seed,
+        &cards,
+    )
+    .map_err(simulation_py_error)?;
+
+    let dict = PyDict::new(py);
+    dict.set_item(
+        "memorized_per_day",
+        series
+            .days
+            .iter()
+            .map(|day| f64::from(day.memorized))
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "review_per_day",
+        series
+            .days
+            .iter()
+            .map(|day| day.reviews as u64)
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "learn_per_day",
+        series
+            .days
+            .iter()
+            .map(|day| day.learn as u64)
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "new_introduced_per_day",
+        series
+            .days
+            .iter()
+            .map(|day| day.new_introduced as u64)
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "introduced_per_day",
+        series
+            .days
+            .iter()
+            .map(|day| day.introduced_total as u64)
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "cost_per_day",
+        series
+            .days
+            .iter()
+            .map(|day| f64::from(day.seconds))
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "correct_per_day",
+        series
+            .days
+            .iter()
+            .map(|day| day.correct as u64)
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "average_desired_retention",
+        series.average_desired_retention.map(f64::from),
+    )?;
+
+    let cards = PyList::empty(py);
+    for card in &series.cards {
+        let item = PyDict::new(py);
+        item.set_item("stability", f64::from(card.stability))?;
+        item.set_item("difficulty", f64::from(card.difficulty))?;
+        item.set_item("last_date", f64::from(card.last_date))?;
+        item.set_item("due", f64::from(card.due))?;
+        item.set_item("interval", f64::from(card.interval))?;
+        item.set_item("lapses", card.lapses)?;
+        item.set_item("desired_retention", f64::from(card.desired_retention))?;
+        cards.append(item)?;
+    }
+    dict.set_item("cards", cards)?;
+    Ok(dict)
+}
+
+/// Deterministic expected workload in seconds over the horizon.
+#[pyfunction]
+#[pyo3(signature = (config, weights, desired_retention, existing_cards=None))]
+fn expected_workload(
+    config: &Bound<'_, PyDict>,
+    weights: Vec<f64>,
+    desired_retention: f64,
+    existing_cards: Option<Vec<Bound<'_, PyDict>>>,
+) -> PyResult<f64> {
+    let (profile, limits) = profile_and_limits(config)?;
+    let cards = match &existing_cards {
+        Some(cards) => cards_from(Some(cards.as_slice()))?,
+        None => Vec::new(),
+    };
+    let value = fsrs_full_core::simulation::expected_workload_seconds(
+        &weights_f32(&weights),
+        desired_retention as f32,
+        &profile,
+        &limits,
+        &cards,
+    )
+    .map_err(simulation_py_error)?;
+    Ok(f64::from(value))
+}
+
+/// Unconstrained Brent search for the efficient retention.
+#[pyfunction]
+#[pyo3(signature = (config, weights, existing_cards=None))]
+fn optimal_retention(
+    config: &Bound<'_, PyDict>,
+    weights: Vec<f64>,
+    existing_cards: Option<Vec<Bound<'_, PyDict>>>,
+) -> PyResult<f64> {
+    let (profile, limits) = profile_and_limits(config)?;
+    let cards = match &existing_cards {
+        Some(cards) => cards_from(Some(cards.as_slice()))?,
+        None => Vec::new(),
+    };
+    let value = fsrs_full_core::simulation::optimal_retention(
+        &weights_f32(&weights),
+        &profile,
+        &limits,
+        &cards,
+    )
+    .map_err(simulation_py_error)?;
+    Ok(f64::from(value))
+}
+
+/// Calibrate a learner profile from review logs.
+#[pyfunction]
+#[pyo3(signature = (revlogs, day_cutoff_seconds, smooth=true))]
+fn extract_simulator_config<'py>(
+    py: Python<'py>,
+    revlogs: Vec<Bound<'py, PyDict>>,
+    day_cutoff_seconds: i64,
+    smooth: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let inputs: PyResult<Vec<RevlogInput>> = revlogs
+        .iter()
+        .map(|entry| {
+            Ok(RevlogInput {
+                id_ms: required(entry, "id_ms")?,
+                card_id: required(entry, "card_id")?,
+                button_chosen: required(entry, "button_chosen")?,
+                review_kind: required(entry, "review_kind")?,
+                taken_millis: required(entry, "taken_millis")?,
+            })
+        })
+        .collect();
+    let profile = fsrs_full_core::simulation::extract_profile(&inputs?, day_cutoff_seconds, smooth);
+    let dict = PyDict::new(py);
+    dict.set_item(
+        "first_rating_prob",
+        profile
+            .first_rating_prob
+            .iter()
+            .map(|value| f64::from(*value))
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "review_rating_prob",
+        profile
+            .review_rating_prob
+            .iter()
+            .map(|value| f64::from(*value))
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "learning_step_transitions",
+        profile
+            .learning_step_transitions
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|value| f64::from(*value))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "relearning_step_transitions",
+        profile
+            .relearning_step_transitions
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|value| f64::from(*value))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item(
+        "state_rating_costs",
+        profile
+            .state_rating_costs
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|value| f64::from(*value))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>(),
+    )?;
+    dict.set_item("learning_step_count", profile.learning_step_count as u64)?;
+    dict.set_item(
+        "relearning_step_count",
+        profile.relearning_step_count as u64,
+    )?;
+    Ok(dict)
+}
+
 /// FSRS-6 core, implemented in Rust.
 ///
 /// Scheduler and parameter optimizer for the `fsrs-full` distribution. Elapsed
@@ -343,6 +699,10 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fuzz_range, m)?)?;
     m.add_function(wrap_pyfunction!(optimization_status, m)?)?;
     m.add_function(wrap_pyfunction!(build_items, m)?)?;
+    m.add_function(wrap_pyfunction!(simulate, m)?)?;
+    m.add_function(wrap_pyfunction!(expected_workload, m)?)?;
+    m.add_function(wrap_pyfunction!(optimal_retention, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_simulator_config, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

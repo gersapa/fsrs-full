@@ -8,6 +8,7 @@ from .repositories import (
     UserSettingsRepository,
 )
 from .scheduler_engine import SchedulerEngine
+from .simulation import SimulationEngine
 from .unit_of_work import UnitOfWork, UnitOfWorkFactory
 
 __all__ = [
@@ -16,6 +17,7 @@ __all__ = [
     "PresetRepository",
     "ReviewLogRepository",
     "SchedulerEngine",
+    "SimulationEngine",
     "UnitOfWork",
     "UnitOfWorkFactory",
     "UserSettingsRepository",

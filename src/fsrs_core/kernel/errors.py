@@ -96,3 +96,7 @@ class InsufficientReviewHistory(ValidationError):
 
 class OptimizerUnavailable(FsrsCoreError):
     """The native optimizer module is missing or failed to load."""
+
+
+class SimulationError(ValidationError):
+    """The simulation engine rejected the input or failed."""

@@ -11,8 +11,11 @@ Only this package may import ``fsrs`` (py-fsrs) or ``fsrs_core._native``; see
   re-exported here so that importing this package never imports py-fsrs.
 * :class:`fsrs_core.adapters.fsrs.optimizer.RustOptimizer` -- the parameter
   optimizer, backed by the same native module.
+* :class:`fsrs_core.adapters.fsrs.simulation.RustSimulationEngine` -- the
+  aggregate simulator, backed by the same native module.
 """
 
 from .engine import PyFsrsEngine, RustFsrsEngine
+from .simulation import RustSimulationEngine
 
-__all__ = ["PyFsrsEngine", "RustFsrsEngine"]
+__all__ = ["PyFsrsEngine", "RustFsrsEngine", "RustSimulationEngine"]

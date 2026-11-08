@@ -32,6 +32,16 @@ Commands
     A built-in parity smoke test with hard-coded reference values. Needs no
     dev dependency.
 
+``forecast`` / ``compare-retention`` / ``recommend-retention`` / ``what-if``
+    Read-only projections from a versioned deck export. The schedule path drives
+    the real engine and honours learning steps, study days and daily limits; the
+    ``upstream`` method uses the official aggregate simulator. Results always
+    state which method produced them. See ``docs/simulation.md``.
+
+``synthetic-history``
+    Generate a deterministic synthetic deck and review export. The JSONL output
+    is accepted by ``optimize``; ``--cards-output`` writes a deck export.
+
 Input schema
 ------------
 
@@ -40,6 +50,10 @@ JSONL: one object per line with ``card_id``, ``rating``, ``review_time``,
 names, with ``review_time`` as ISO-8601. ``card_id`` is an integer here: the
 export is a flat file, not the app's database, and both CLIs must group it
 identically.
+
+The forecast commands take a versioned deck export instead: settings, presets and
+cards in one JSON object. The schema is documented in ``docs/simulation.md`` and
+loaded by ``fsrs_core.cli.deck``.
 
 Exit codes
 ----------
@@ -66,6 +80,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
+from fsrs_core.application.forecast_service import ForecastService
 from fsrs_core.application.optimizer_service import OptimizerService
 from fsrs_core.cli._exit import (
     EXIT_INSUFFICIENT_HISTORY,
@@ -73,11 +88,45 @@ from fsrs_core.cli._exit import (
     EXIT_MODULE_MISSING,
     EXIT_OK,
 )
+from fsrs_core.cli._parse import (
+    CliInputError,
+)
+from fsrs_core.cli._parse import (
+    parse_datetime as _parse_datetime,
+)
+from fsrs_core.cli._parse import (
+    parse_float as _parse_float,
+)
+from fsrs_core.cli._parse import (
+    parse_int as _parse_int,
+)
+from fsrs_core.cli._parse import (
+    parse_steps as _parse_steps,
+)
+from fsrs_core.cli._parse import (
+    read_json as _read_json,
+)
+from fsrs_core.cli._parse import (
+    read_text as _read_text,
+)
+from fsrs_core.cli.deck import Deck, load_deck
 from fsrs_core.domain.card import Card
 from fsrs_core.domain.config import SchedulerConfig
 from fsrs_core.domain.optimizer import OptimizationOutcome, OptimizationStatus
 from fsrs_core.domain.overrides import RetentionSource
 from fsrs_core.domain.review_log import ReviewLog
+from fsrs_core.domain.simulation import (
+    ForecastRequest,
+    RetentionComparison,
+    RetentionConstraint,
+    RetentionRecommendation,
+    ScenarioComparison,
+    SyntheticHistory,
+    SyntheticHistoryRequest,
+    WhatIfScenario,
+    WorkloadForecast,
+)
+from fsrs_core.kernel.clock import FixedClock
 from fsrs_core.kernel.defaults import DEFAULT_FSRS6_PARAMETERS
 from fsrs_core.kernel.enums import Rating, State
 from fsrs_core.kernel.errors import InsufficientReviewHistory, ValidationError
@@ -99,24 +148,12 @@ FIXED_AT: Final = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
 
 _REQUIRED_FIELDS: Final = ("card_id", "rating", "review_time", "elapsed_study_days")
 
-_DURATION_UNITS: Final = {
-    "s": 1,
-    "m": 60,
-    "h": 3_600,
-    "d": 86_400,
-    "w": 604_800,
-}
-
 _STATE_NAMES: Final = {
     "new": State.NEW,
     "learning": State.LEARNING,
     "review": State.REVIEW,
     "relearning": State.RELEARNING,
 }
-
-
-class CliInputError(ValueError):
-    """The input file or configuration cannot be used; exit code 2."""
 
 
 # --------------------------------------------------------------------------- #
@@ -133,14 +170,6 @@ class _Row:
     review_time: datetime
     elapsed_study_days: int
     duration_ms: int | None
-
-
-def _read_text(path: Path) -> str:
-    try:
-        # ``utf-8-sig`` strips a byte-order mark if the exporter wrote one.
-        return path.read_text(encoding="utf-8-sig")
-    except OSError as exc:
-        raise CliInputError(f"cannot read {path}: {exc.strerror or exc}") from exc
 
 
 def _read_jsonl(path: Path) -> list[tuple[int, Mapping[str, Any]]]:
@@ -185,46 +214,6 @@ def _read_rows(path: Path) -> list[tuple[int, Mapping[str, Any]]]:
     raise CliInputError(
         f"{path}: unsupported extension {suffix!r}; expected .jsonl, .ndjson or .csv"
     )
-
-
-def _parse_int(value: object, *, where: str, field: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, str)):
-        raise CliInputError(f"{where}: field {field!r} must be an integer")
-    try:
-        return int(value)
-    except (TypeError, ValueError) as exc:
-        raise CliInputError(f"{where}: field {field!r} must be an integer") from exc
-
-
-def _parse_float(value: object, *, where: str, field: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        raise CliInputError(f"{where}: field {field!r} must be a number")
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError) as exc:
-        raise CliInputError(f"{where}: field {field!r} must be a number") from exc
-    if parsed != parsed or parsed in (float("inf"), float("-inf")):
-        raise CliInputError(f"{where}: field {field!r} must be finite")
-    return parsed
-
-
-def _parse_datetime(value: object, *, where: str, field: str) -> datetime:
-    if not isinstance(value, str) or not value.strip():
-        raise CliInputError(f"{where}: field {field!r} must be an ISO-8601 string")
-    text = value.strip()
-    if text.endswith(("Z", "z")):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError as exc:
-        raise CliInputError(
-            f"{where}: field {field!r} is not a valid ISO-8601 timestamp: {value!r}"
-        ) from exc
-    # A naive timestamp is read as UTC rather than rejected: exports from local
-    # time zones are common, and the alternative is a silent reordering.
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
 
 
 def _parse_row(row: Mapping[str, Any], *, line: int, path: Path) -> _Row:
@@ -329,14 +318,6 @@ def load_review_logs(path: Path) -> list[ReviewLog]:
 # --------------------------------------------------------------------------- #
 
 
-def _read_json(path: Path) -> Any:
-    text = _read_text(path)
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise CliInputError(f"{path}: invalid JSON at line {exc.lineno}: {exc.msg}") from exc
-
-
 def _load_parameters(path: str | None) -> tuple[float, ...]:
     """Load a 21-weight vector from ``--current-params``, or use the defaults."""
     if path is None:
@@ -409,31 +390,6 @@ def _load_config(path: Path) -> SchedulerConfig:
         maximum_interval=maximum_interval,
         enable_fuzzing=enable_fuzzing,
     )
-
-
-def _parse_steps(value: object, *, where: str, field: str) -> tuple[timedelta, ...]:
-    if not isinstance(value, list):
-        raise CliInputError(f"{where}: {field!r} must be an array of durations")
-    return tuple(_parse_duration(item, where=where, field=field) for item in value)
-
-
-def _parse_duration(value: object, *, where: str, field: str) -> timedelta:
-    if isinstance(value, bool):
-        raise CliInputError(f"{where}: {field!r} contains an invalid duration")
-    if isinstance(value, (int, float)):
-        return timedelta(seconds=float(value))
-    if not isinstance(value, str) or not value.strip():
-        raise CliInputError(f"{where}: {field!r} contains an invalid duration")
-    text = value.strip().lower()
-    unit = _DURATION_UNITS.get(text[-1], 1)
-    amount = text[:-1] if text[-1] in _DURATION_UNITS else text
-    try:
-        seconds = float(amount) * unit
-    except ValueError as exc:
-        raise CliInputError(
-            f"{where}: {field!r} contains an invalid duration {value!r}"
-        ) from exc
-    return timedelta(seconds=seconds)
 
 
 # --------------------------------------------------------------------------- #
@@ -612,6 +568,567 @@ def _status_command_lines(status: OptimizationStatus, preset: str | None) -> lis
     return lines
 
 
+# --------------------------------------------------------------------------- #
+# Forecast and retention experiments
+# --------------------------------------------------------------------------- #
+
+
+def _forecast_service(deck: Deck) -> ForecastService:
+    from fsrs_core.adapters.fsrs import PyFsrsEngine, RustSimulationEngine
+
+    return ForecastService(
+        deck.uow_factory,
+        PyFsrsEngine(),
+        FixedClock(deck.now),
+        simulation_engine=RustSimulationEngine(),
+    )
+
+
+def _optional_now(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    return _parse_datetime(value, where="--now", field="now")
+
+
+def _steps_from_csv(value: str | None, *, field: str) -> tuple[timedelta, ...] | None:
+    if value is None:
+        return None
+    items = [item.strip() for item in value.split(",") if item.strip()]
+    return _parse_steps(items, where=f"--{field.replace('_', '-')}", field=field)
+
+
+def _scenario_from_args(args: argparse.Namespace) -> WhatIfScenario | None:
+    learning = _steps_from_csv(args.learning_steps, field="learning_steps")
+    relearning = _steps_from_csv(args.relearning_steps, field="relearning_steps")
+    if not any(
+        value is not None
+        for value in (
+            args.retention,
+            args.new_per_day,
+            args.reviews_per_day,
+            args.maximum_interval,
+            learning,
+            relearning,
+        )
+    ):
+        return None
+    return WhatIfScenario(
+        label="cli",
+        desired_retention=args.retention,
+        new_per_day=args.new_per_day,
+        reviews_per_day=args.reviews_per_day,
+        maximum_interval_days=args.maximum_interval,
+        learning_steps=learning,
+        relearning_steps=relearning,
+    )
+
+
+def _cmd_forecast(args: argparse.Namespace) -> int:
+    deck = load_deck(Path(args.deck), now=_optional_now(args.now))
+    request = ForecastRequest(
+        horizon_days=args.horizon,
+        scenario=_scenario_from_args(args),
+        method=args.method,
+        ratings=args.ratings,
+        seed=args.seed,
+        replicates=args.replicates,
+        review_hour_local=args.review_hour,
+        max_reviews_per_day=args.max_reviews_per_day,
+        max_seconds_per_day=args.max_seconds_per_day,
+    )
+    service = _forecast_service(deck)
+    if args.method == "both":
+        hybrid = service.forecast_hybrid(deck.user_id, request)
+        payload: dict[str, Any] = {
+            "schedule": _forecast_payload(hybrid.schedule),
+            "upstream": _forecast_payload(hybrid.upstream),
+            "divergence": dict(hybrid.divergence),
+        }
+        text = (
+            _render_json(payload)
+            if args.format == "json"
+            else "\n".join(
+                [
+                    "schedule:",
+                    *_forecast_lines(hybrid.schedule),
+                    "",
+                    "upstream:",
+                    *_forecast_lines(hybrid.upstream),
+                ]
+            )
+        )
+    else:
+        forecast = (
+            service.forecast_upstream(deck.user_id, request)
+            if args.method == "upstream"
+            else service.forecast(deck.user_id, request)
+        )
+        text = (
+            _render_json(_forecast_payload(forecast))
+            if args.format == "json"
+            else "\n".join(_forecast_lines(forecast))
+        )
+    _emit(text, args.output)
+    return EXIT_OK
+
+
+def _forecast_payload(forecast: WorkloadForecast) -> dict[str, Any]:
+    return {
+        "method": forecast.assumptions.method,
+        "horizon_days": forecast.horizon_days,
+        "assumptions": {
+            "method": forecast.assumptions.method,
+            "ratings": forecast.assumptions.ratings,
+            "seed": forecast.assumptions.seed,
+            "replicates": forecast.assumptions.replicates,
+            "review_hour_local": forecast.assumptions.review_hour_local,
+            "fuzzing": forecast.assumptions.fuzzing,
+            "daily_limits": forecast.assumptions.daily_limits,
+            "new_card_order": forecast.assumptions.new_card_order,
+            "timezone_aware": forecast.assumptions.timezone_aware,
+            "upstream_ignores_limits": forecast.assumptions.upstream_ignores_limits,
+            "notes": list(forecast.assumptions.notes),
+        },
+        "days": [
+            {
+                "study_day": str(day.study_day),
+                "new_introduced": day.new_introduced,
+                "learning_reviews": day.learning_reviews,
+                "review_reviews": day.review_reviews,
+                "total_reviews": day.total_reviews,
+                "estimated_seconds": day.estimated_seconds,
+                "overdue_reviews": day.overdue_reviews,
+                "overloaded": day.overloaded,
+            }
+            for day in forecast.days
+        ],
+        "summary": {
+            "total_reviews": forecast.total_reviews,
+            "mean_reviews_per_day": forecast.mean_reviews_per_day,
+            "peak_reviews_per_day": forecast.peak_reviews_per_day,
+            "total_seconds": forecast.total_seconds,
+            "overloaded_days": [str(day) for day in forecast.overloaded_days],
+            "truncated": forecast.truncated,
+            "backlog_at_end": forecast.backlog_at_end,
+            "pending_new_at_end": forecast.pending_new_at_end,
+            "schedule_length_days": forecast.schedule_length_days,
+            "measured_retention": forecast.measured_retention,
+        },
+        "static_forecast": [
+            {"study_day": str(day), "due_count": count}
+            for day, count in forecast.static_forecast
+        ],
+    }
+
+
+def _forecast_lines(forecast: WorkloadForecast) -> list[str]:
+    lines = [
+        f"method: {forecast.assumptions.method}",
+        f"horizon_days: {forecast.horizon_days}",
+        f"ratings: {forecast.assumptions.ratings}",
+        f"seed: {forecast.assumptions.seed}",
+        f"replicates: {forecast.assumptions.replicates}",
+        f"total_reviews: {forecast.total_reviews}",
+        f"mean_reviews_per_day: {forecast.mean_reviews_per_day:.2f}",
+        f"peak_reviews_per_day: {forecast.peak_reviews_per_day}",
+        f"total_seconds: {forecast.total_seconds:.1f}",
+        f"truncated: {_bool(forecast.truncated)}",
+        f"backlog_at_end: {forecast.backlog_at_end}",
+        f"pending_new_at_end: {forecast.pending_new_at_end}",
+        (
+            "study_day  new  learning  review  total  seconds  overdue  overloaded"
+        ),
+    ]
+    for day in forecast.days:
+        lines.append(
+            f"{day.study_day}  {day.new_introduced:>3}  {day.learning_reviews:>8}  "
+            f"{day.review_reviews:>6}  {day.total_reviews:>5}  "
+            f"{day.estimated_seconds:>7.1f}  {day.overdue_reviews:>7}  "
+            f"{_bool(day.overloaded)}"
+        )
+    return lines
+
+
+def _parse_retentions(value: str | None) -> tuple[float, ...] | None:
+    if value is None:
+        return None
+    items = [item.strip() for item in value.split(",") if item.strip()]
+    if not items:
+        return None
+    values = tuple(
+        _parse_float(item, where="--retentions", field="retentions")
+        for item in items
+    )
+    for retention in values:
+        if not 0 < retention < 1:
+            raise CliInputError(f"retention must be between 0 and 1, got {retention}")
+    return values
+
+
+def _constraint(args: argparse.Namespace) -> RetentionConstraint | None:
+    if args.max_reviews_per_day is None and args.max_seconds_per_day is None:
+        return None
+    return RetentionConstraint(
+        max_reviews_per_day=args.max_reviews_per_day,
+        max_seconds_per_day=args.max_seconds_per_day,
+    )
+
+
+def _cmd_compare_retention(args: argparse.Namespace) -> int:
+    deck = load_deck(Path(args.deck), now=_optional_now(args.now))
+    comparison = _forecast_service(deck).compare_retentions(
+        deck.user_id,
+        retentions=_parse_retentions(args.retentions),
+        horizon_days=args.horizon,
+        constraint=_constraint(args),
+        ratings=args.ratings,
+        seed=args.seed,
+        replicates=args.replicates,
+        method=args.method,
+    )
+    text = (
+        _render_json(_retention_payload(comparison))
+        if args.format == "json"
+        else "\n".join(_retention_lines(comparison))
+    )
+    _emit(text, args.output)
+    return EXIT_OK
+
+
+def _retention_payload(comparison: RetentionComparison) -> dict[str, Any]:
+    return {
+        "horizon_days": comparison.horizon_days,
+        "official_optimum": comparison.official_optimum,
+        "recommended": _recommendation_payload(comparison.recommended),
+        "points": [
+            {
+                "retention": point.retention,
+                "mean_reviews_per_day": point.mean_reviews_per_day,
+                "peak_reviews_per_day": point.peak_reviews_per_day,
+                "total_reviews": point.total_reviews,
+                "total_seconds": point.total_seconds,
+                "seconds_per_memorized_card": point.seconds_per_memorized_card,
+                "measured_retention": point.measured_retention,
+                "feasible": point.feasible,
+            }
+            for point in comparison.points
+        ],
+    }
+
+
+def _recommendation_payload(
+    recommendation: RetentionRecommendation,
+) -> dict[str, Any]:
+    return {
+        "retention": recommendation.retention,
+        "method": recommendation.method,
+        "feasible": recommendation.feasible,
+        "constraint": None
+        if recommendation.constraint is None
+        else {
+            "max_reviews_per_day": recommendation.constraint.max_reviews_per_day,
+            "max_seconds_per_day": recommendation.constraint.max_seconds_per_day,
+        },
+        "official_optimum": recommendation.official_optimum,
+        "notes": list(recommendation.notes),
+    }
+
+
+def _retention_lines(comparison: RetentionComparison) -> list[str]:
+    lines = [
+        f"horizon_days: {comparison.horizon_days}",
+        "retention  mean/day  peak/day  total  seconds  measured  feasible",
+    ]
+    for point in comparison.points:
+        measured = (
+            "-" if point.measured_retention is None else f"{point.measured_retention:.3f}"
+        )
+        lines.append(
+            f"{point.retention:>9.3f}  {point.mean_reviews_per_day:>8.1f}  "
+            f"{point.peak_reviews_per_day:>8}  {point.total_reviews:>5}  "
+            f"{point.total_seconds:>7.0f}  {measured:>8}  {_bool(point.feasible)}"
+        )
+    lines.append(
+        f"recommended: {comparison.recommended.retention:.3f} "
+        f"(feasible={_bool(comparison.recommended.feasible)})"
+    )
+    return lines
+
+
+def _cmd_recommend_retention(args: argparse.Namespace) -> int:
+    deck = load_deck(Path(args.deck), now=_optional_now(args.now))
+    recommendation = _forecast_service(deck).recommend_retention(
+        deck.user_id,
+        retentions=_parse_retentions(args.retentions),
+        horizon_days=args.horizon,
+        constraint=_constraint(args),
+        ratings=args.ratings,
+        seed=args.seed,
+        replicates=args.replicates,
+        method=args.method,
+    )
+    payload = _recommendation_payload(recommendation)
+    if args.format == "json":
+        text = _render_json(payload)
+    else:
+        text = "\n".join(
+            [
+                f"retention: {recommendation.retention:.3f}",
+                f"method: {recommendation.method}",
+                f"feasible: {_bool(recommendation.feasible)}",
+                *[f"note: {note}" for note in recommendation.notes],
+            ]
+        )
+    _emit(text, args.output)
+    return EXIT_OK if recommendation.feasible else EXIT_INSUFFICIENT_HISTORY
+
+
+def _scenario_from_mapping(raw: Mapping[str, Any], *, where: str) -> WhatIfScenario:
+    learning = raw.get("learning_steps")
+    relearning = raw.get("relearning_steps")
+    fuzzing = raw.get("enable_fuzzing")
+    if fuzzing is not None and not isinstance(fuzzing, bool):
+        raise CliInputError(f"{where}: 'enable_fuzzing' must be a boolean")
+    return WhatIfScenario(
+        label=str(raw.get("label", "scenario")),
+        desired_retention=_optional_float(raw, "desired_retention", where=where),
+        new_per_day=_optional_int(raw, "new_per_day", where=where),
+        reviews_per_day=_optional_int(raw, "reviews_per_day", where=where),
+        maximum_interval_days=_optional_int(
+            raw, "maximum_interval_days", where=where
+        ),
+        learning_steps=(
+            None
+            if learning is None
+            else _parse_steps(learning, where=where, field="learning_steps")
+        ),
+        relearning_steps=(
+            None
+            if relearning is None
+            else _parse_steps(relearning, where=where, field="relearning_steps")
+        ),
+        enable_fuzzing=fuzzing,
+    )
+
+
+def _cmd_what_if(args: argparse.Namespace) -> int:
+    deck = load_deck(Path(args.deck), now=_optional_now(args.now))
+    payload = _read_json(Path(args.scenarios))
+    if not isinstance(payload, dict):
+        raise CliInputError(f"{args.scenarios}: expected a JSON object")
+    raw_scenarios = payload.get("scenarios")
+    if not isinstance(raw_scenarios, list) or not raw_scenarios:
+        raise CliInputError(
+            f"{args.scenarios}: 'scenarios' must be a non-empty JSON array"
+        )
+    scenarios = tuple(
+        _scenario_from_mapping(
+            raw, where=f"{args.scenarios}: scenario {index}"
+        )
+        for index, raw in enumerate(raw_scenarios)
+        if isinstance(raw, dict)
+    )
+    if len(scenarios) != len(raw_scenarios):
+        raise CliInputError(f"{args.scenarios}: every scenario must be an object")
+    comparison = _forecast_service(deck).compare_scenarios(
+        deck.user_id,
+        scenarios,
+        horizon_days=args.horizon,
+        ratings=args.ratings,
+        seed=args.seed,
+        replicates=args.replicates,
+    )
+    text = (
+        _render_json(_scenario_payload(comparison))
+        if args.format == "json"
+        else "\n".join(_scenario_lines(comparison))
+    )
+    _emit(text, args.output)
+    return EXIT_OK
+
+
+def _scenario_payload(comparison: ScenarioComparison) -> dict[str, Any]:
+    def outcome(item: Any) -> dict[str, Any]:
+        return {
+            "label": item.label,
+            "schedule_length_days": item.schedule_length_days,
+            "total_reviews": item.total_reviews,
+            "mean_reviews_per_day": item.mean_reviews_per_day,
+            "peak_reviews_per_day": item.peak_reviews_per_day,
+            "total_seconds": item.total_seconds,
+            "measured_retention": item.measured_retention,
+            "truncated": item.truncated,
+            "overloaded_days": item.overloaded_days,
+        }
+
+    return {
+        "baseline": None if comparison.baseline is None else outcome(comparison.baseline),
+        "outcomes": [outcome(item) for item in comparison.outcomes],
+    }
+
+
+def _scenario_lines(comparison: ScenarioComparison) -> list[str]:
+    lines = [
+        "label  schedule_length  total  mean/day  peak/day  seconds  truncated  overloaded"
+    ]
+    for item in comparison.outcomes:
+        length = "-" if item.schedule_length_days is None else str(item.schedule_length_days)
+        lines.append(
+            f"{item.label}  {length:>15}  {item.total_reviews:>5}  "
+            f"{item.mean_reviews_per_day:>8.1f}  {item.peak_reviews_per_day:>8}  "
+            f"{item.total_seconds:>7.0f}  {_bool(item.truncated):>9}  "
+            f"{item.overloaded_days:>10}"
+        )
+    return lines
+
+
+def _cmd_synthetic_history(args: argparse.Namespace) -> int:
+    from fsrs_core.adapters.fsrs import PyFsrsEngine
+    from fsrs_core.adapters.memory import MemoryStore, MemoryUnitOfWorkFactory
+
+    scenario: WhatIfScenario | None = None
+    if args.new_per_day is not None or args.reviews_per_day is not None:
+        scenario = WhatIfScenario(
+            label="cli",
+            new_per_day=args.new_per_day,
+            reviews_per_day=args.reviews_per_day,
+        )
+    request = SyntheticHistoryRequest(
+        card_count=args.cards,
+        horizon_days=args.horizon,
+        scenario=scenario,
+        seed=args.seed,
+        ratings=args.ratings,
+        starting_state=args.starting_state,
+    )
+    service = ForecastService(
+        MemoryUnitOfWorkFactory(MemoryStore()),
+        PyFsrsEngine(),
+        FixedClock(datetime(2026, 1, 1, 9, 0, tzinfo=UTC)),
+    )
+    history = service.generate_history(request)
+
+    if args.validate_optimizer:
+        from fsrs_core.adapters.fsrs.optimizer import RustOptimizer
+        from fsrs_core.application.optimizer_service import OptimizerService
+
+        status = OptimizerService(RustOptimizer()).status(list(history.logs))
+        if not status.can_optimize:
+            print(
+                "fsrs-full: generated history cannot train the optimizer "
+                f"({status.review_count} reviews, {status.card_count} cards)",
+                file=sys.stderr,
+            )
+            return EXIT_INSUFFICIENT_HISTORY
+
+    if args.cards_output is not None:
+        _emit(
+            _render_json(_synthetic_deck_payload(history)),
+            args.cards_output,
+        )
+
+    if args.format == "jsonl":
+        lines = [
+            json.dumps(
+                {
+                    "card_id": int(log.card_id),
+                    "rating": int(log.rating),
+                    "review_time": log.review_time.isoformat(),
+                    "elapsed_study_days": log.elapsed_study_days,
+                    "duration_ms": log.duration_ms,
+                },
+                sort_keys=True,
+            )
+            for log in history.logs
+        ]
+        _emit("\n".join(lines), args.output)
+    else:
+        _emit(_render_json(_synthetic_payload(history)), args.output)
+    return EXIT_OK
+
+
+def _synthetic_payload(history: SyntheticHistory) -> dict[str, Any]:
+    return {
+        "seed": history.seed,
+        "card_count": history.card_count,
+        "review_count": history.review_count,
+        "long_term_review_count": history.long_term_review_count,
+        "parameters": list(history.parameters),
+        "cards": [
+            {
+                "id": str(card.id),
+                "state": card.state.name.lower(),
+                "stability": card.stability,
+                "difficulty": card.difficulty,
+                "due": card.due.isoformat(),
+                "last_review": (
+                    None if card.last_review is None else card.last_review.isoformat()
+                ),
+                "reps": card.reps,
+                "lapses": card.lapses,
+            }
+            for card in history.cards
+        ],
+    }
+
+
+def _synthetic_deck_payload(history: SyntheticHistory) -> dict[str, Any]:
+    first = history.cards[0]
+    scheduler = history.scheduler
+    return {
+        "schema_version": 1,
+        "now": "2026-01-01T09:00:00Z",
+        "settings": {"timezone": "UTC", "day_start_hour": 0},
+        "presets": [
+            {
+                "id": str(first.preset_id),
+                "name": "Synthetic",
+                "parameters": list(history.parameters),
+                "desired_retention": scheduler.desired_retention,
+                "learning_steps": [
+                    _duration_text(step) for step in scheduler.learning_steps
+                ],
+                "relearning_steps": [
+                    _duration_text(step) for step in scheduler.relearning_steps
+                ],
+                "maximum_interval": scheduler.maximum_interval,
+                "enable_fuzzing": False,
+            }
+        ],
+        "cards": [
+            {
+                "id": str(card.id),
+                "preset_id": str(card.preset_id),
+                "state": card.state.name.lower(),
+                "step": card.step,
+                "stability": card.stability,
+                "difficulty": card.difficulty,
+                "due": card.due.isoformat(),
+                "last_review": (
+                    None if card.last_review is None else card.last_review.isoformat()
+                ),
+                "created_at": card.created_at.isoformat(),
+                "updated_at": card.updated_at.isoformat(),
+                "reps": card.reps,
+                "lapses": card.lapses,
+                "retention_override": card.retention_override,
+            }
+            for card in history.cards
+        ],
+    }
+
+
+def _duration_text(value: timedelta) -> str:
+    seconds = int(value.total_seconds())
+    if seconds % 86_400 == 0:
+        return f"{seconds // 86_400}d"
+    if seconds % 3_600 == 0:
+        return f"{seconds // 3_600}h"
+    if seconds % 60 == 0:
+        return f"{seconds // 60}m"
+    return f"{seconds}s"
+
+
 def _cmd_schedule(args: argparse.Namespace) -> int:
     runtime = _load_runtime()
     if args.elapsed_days < 0:
@@ -707,6 +1224,13 @@ def _optional_float(payload: Mapping[str, Any], field: str, *, where: str) -> fl
     if value is None:
         return None
     return _parse_float(value, where=where, field=field)
+
+
+def _optional_int(payload: Mapping[str, Any], field: str, *, where: str) -> int | None:
+    value = payload.get(field)
+    if value is None:
+        return None
+    return _parse_int(value, where=where, field=field)
 
 
 def _parse_state(value: object, *, where: str) -> State:
@@ -837,7 +1361,111 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     selfcheck.set_defaults(handler=_cmd_selfcheck)
 
+    forecast = subparsers.add_parser(
+        "forecast", help="project reviews and study time from a deck export"
+    )
+    forecast.add_argument("--deck", required=True, metavar="FILE")
+    forecast.add_argument("--horizon", type=int, default=30, metavar="N")
+    forecast.add_argument("--retention", type=float, default=None)
+    forecast.add_argument("--new-per-day", type=int, default=None)
+    forecast.add_argument("--reviews-per-day", type=int, default=None)
+    forecast.add_argument("--maximum-interval", type=int, default=None)
+    forecast.add_argument(
+        "--learning-steps", default=None, metavar="LIST", help='e.g. "1m,10m"'
+    )
+    forecast.add_argument(
+        "--relearning-steps", default=None, metavar="LIST", help='e.g. "10m"'
+    )
+    forecast.add_argument("--review-hour", type=int, default=None, metavar="H")
+    forecast.add_argument("--max-reviews-per-day", type=int, default=None)
+    forecast.add_argument("--max-seconds-per-day", type=float, default=None)
+    forecast.add_argument(
+        "--method", choices=("schedule", "upstream", "both"), default="schedule"
+    )
+    forecast.add_argument(
+        "--ratings", choices=("good", "profile"), default="good"
+    )
+    forecast.add_argument("--seed", type=int, default=42)
+    forecast.add_argument("--replicates", type=int, default=1)
+    forecast.add_argument("--now", default=None, metavar="ISO")
+    _add_output_options(forecast)
+    forecast.set_defaults(handler=_cmd_forecast)
+
+    compare_retention = subparsers.add_parser(
+        "compare-retention", help="compare projected workload across retentions"
+    )
+    _add_retention_options(compare_retention)
+    compare_retention.set_defaults(handler=_cmd_compare_retention)
+
+    recommend = subparsers.add_parser(
+        "recommend-retention", help="recommend a retention for the workload budget"
+    )
+    _add_retention_options(recommend)
+    recommend.set_defaults(handler=_cmd_recommend_retention)
+
+    what_if = subparsers.add_parser(
+        "what-if", help="compare named scheduling scenarios from a deck export"
+    )
+    what_if.add_argument("--deck", required=True, metavar="FILE")
+    what_if.add_argument("--scenarios", required=True, metavar="FILE")
+    what_if.add_argument("--horizon", type=int, default=365, metavar="N")
+    what_if.add_argument(
+        "--ratings", choices=("good", "profile"), default="profile"
+    )
+    what_if.add_argument("--seed", type=int, default=42)
+    what_if.add_argument("--replicates", type=int, default=1)
+    what_if.add_argument("--now", default=None, metavar="ISO")
+    _add_output_options(what_if)
+    what_if.set_defaults(handler=_cmd_what_if)
+
+    synthetic = subparsers.add_parser(
+        "synthetic-history",
+        help="generate a deterministic synthetic deck and review export",
+    )
+    synthetic.add_argument("--cards", type=int, default=500, metavar="N")
+    synthetic.add_argument("--horizon", type=int, default=365, metavar="N")
+    synthetic.add_argument("--seed", type=int, default=42)
+    synthetic.add_argument(
+        "--ratings", choices=("good", "profile"), default="profile"
+    )
+    synthetic.add_argument(
+        "--starting-state", choices=("new", "mixed"), default="new"
+    )
+    synthetic.add_argument("--new-per-day", type=int, default=None)
+    synthetic.add_argument("--reviews-per-day", type=int, default=None)
+    synthetic.add_argument(
+        "--cards-output", default=None, metavar="FILE",
+        help="write a deck export for the generated cards",
+    )
+    synthetic.add_argument(
+        "--validate-optimizer", action="store_true",
+        help="exit 1 unless the generated history can train the optimizer",
+    )
+    synthetic.add_argument("--output", default=None, metavar="FILE")
+    synthetic.add_argument("--format", choices=("json", "jsonl"), default="jsonl")
+    synthetic.set_defaults(handler=_cmd_synthetic_history)
+
     return parser
+
+
+def _add_retention_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--deck", required=True, metavar="FILE")
+    parser.add_argument(
+        "--retentions", default=None, metavar="LIST", help="e.g. 0.8,0.85,0.9"
+    )
+    parser.add_argument("--horizon", type=int, default=365, metavar="N")
+    parser.add_argument("--max-reviews-per-day", type=int, default=None)
+    parser.add_argument("--max-seconds-per-day", type=float, default=None)
+    parser.add_argument(
+        "--method", choices=("auto", "grid", "optimal"), default="auto"
+    )
+    parser.add_argument(
+        "--ratings", choices=("good", "profile"), default="profile"
+    )
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--replicates", type=int, default=1)
+    parser.add_argument("--now", default=None, metavar="ISO")
+    _add_output_options(parser)
 
 
 def main(argv: list[str] | None = None) -> int:

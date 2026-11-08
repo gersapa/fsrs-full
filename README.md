@@ -27,6 +27,9 @@ repository, behind the same version number, and are tested by the same suite**.
   advancement, graduation, lapses, fuzzing, validation).
 - **The parameter optimizer in Rust**, pinned to `fsrs = 6.6.2` — the exact crate
   version bundled by `fsrs-rs-python 0.9.3` — with bit-identical output.
+- **Workload forecasts, what-if scenarios, retention experiments and synthetic
+  histories** — a schedule-accurate path through the real engine plus the official
+  aggregate simulator, exposed through Python services and the `fsrs-full` CLI.
 - **Python keeps what is not FSRS**: DTOs, study-day and timezone arithmetic, the due
   policy, services, ports, and persistence contracts. No `datetime`, timezone or UUID
   ever crosses into Rust.
@@ -90,6 +93,48 @@ else:
 The result is **not applied**. Optimizing never writes a due date, never reschedules a
 card and never persists a preset — it returns a 21-value vector and the caller decides
 what to do with it. That is deliberate: fitting is a pure computation over history.
+
+## Simulation and forecasting
+
+Forecasts are read-only: they project reviews and study time without scheduling a
+card, writing a log or changing a preset. The schedule-accurate path drives the real
+`scheduler` day by day, so it honours learning steps, study days, DST and daily
+limits. A seeded `profile` mode samples realistic outcomes; `good` mode is the fast
+deterministic baseline. `--method upstream` runs the official `fsrs 6.6.2`
+aggregate simulator, and `--method both` shows the two projections side by side
+without ever averaging them.
+
+```python
+from fsrs_core.application import ForecastService
+from fsrs_core.adapters.fsrs import PyFsrsEngine
+from fsrs_core.domain.simulation import ForecastRequest, RetentionConstraint
+
+service = ForecastService(uow_factory, PyFsrsEngine(), clock)
+forecast = service.forecast(user_id, ForecastRequest(horizon_days=90))
+print(forecast.mean_reviews_per_day, forecast.peak_reviews_per_day)
+
+comparison = service.compare_retentions(
+    user_id,
+    retentions=(0.80, 0.85, 0.90),
+    constraint=RetentionConstraint(max_seconds_per_day=30 * 60),
+)
+print(comparison.recommended.retention)
+```
+
+The command line takes a versioned deck export instead of a flat review log:
+
+```console
+$ fsrs-full forecast           --deck deck.json --horizon 90 --format json
+$ fsrs-full forecast           --deck deck.json --ratings profile --seed 7
+$ fsrs-full compare-retention  --deck deck.json --retentions 0.8,0.85,0.9
+$ fsrs-full recommend-retention --deck deck.json --max-seconds-per-day 1800
+$ fsrs-full what-if            --deck deck.json --scenarios scenarios.json
+$ fsrs-full synthetic-history  --cards 500 --horizon 365 --output history.jsonl
+```
+
+Every result reports its `method` and `assumptions`; the schedule and aggregate
+engines are never mixed. See [`docs/simulation.md`](docs/simulation.md) for the deck
+schema, assumptions, the two retention views and the responsive-calibration design.
 
 ## Command line
 
@@ -192,13 +237,13 @@ crates/
   fsrs-full-cli/    standalone batch binary
 src/fsrs_core/
   kernel/           IDs, enums, StudyDay, StudyCalendar, Clock, errors, defaults
-  domain/           Card, ReviewLog, SchedulingPreset, UserSettings, optimizer DTOs
+  domain/           Card, ReviewLog, SchedulingPreset, UserSettings, optimizer/simulation DTOs
   ports/            SchedulerEngine, ParameterOptimizer, repositories, UnitOfWork
-  application/      effective config, due/queue policy, services, replay, optimizer service
+  application/      effective config, due/queue policy, services, replay, forecast service
   adapters/fsrs/    Rust engine + optimizer, py-fsrs mapping, reference engine (dev only)
   adapters/memory/  dict-backed store for tests
   testing/          reusable repository contract suite
-  cli/              fsrs-full entry point, demo, compare, selfcheck
+  cli/              fsrs-full entry point, demo, deck loader, compare, selfcheck
 ```
 
 ## Docs
@@ -207,6 +252,8 @@ src/fsrs_core/
   the parity contract, study-day semantics, review and queue flow.
 - [`docs/optimization.md`](docs/optimization.md) — thresholds, the due rule, item
   construction, and why optimization never touches your cards.
+- [`docs/simulation.md`](docs/simulation.md) — workload forecasts, what-if scenarios,
+  retention experiments, the deck export schema and the future `srs-simulator` note.
 - [`docs/parity-report.md`](docs/parity-report.md) — what was verified against what,
   with the benchmark methodology.
 - [`docs/db-contract.md`](docs/db-contract.md) — what a persistent store must implement.

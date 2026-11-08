@@ -45,6 +45,10 @@ pub enum FsrsError {
     /// The `fsrs` training crate rejected the corpus or reported a failure.
     #[error("optimizer failed: {0}")]
     Optimizer(String),
+
+    /// The upstream simulator rejected the input or reported a failure.
+    #[error("simulation failed: {0}")]
+    Simulation(String),
 }
 
 impl FsrsError {
@@ -60,6 +64,7 @@ impl FsrsError {
             FsrsError::InvalidMaximumInterval => "invalid_maximum_interval",
             FsrsError::InvalidState => "invalid_state",
             FsrsError::Optimizer(_) => "optimizer",
+            FsrsError::Simulation(_) => "simulation",
         }
     }
 }

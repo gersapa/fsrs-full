@@ -52,7 +52,7 @@ Authority is layered, not duplicated:
 | Build history | `docs/plans/progress/phase-0.md` … `phase-7.md` | Historical and non-normative; append new reports, do not rewrite. |
 | Version | `Cargo.toml` `[workspace.package]`, `pyproject.toml`, `src/fsrs_core/__init__.py` | Change all three together. |
 | Process | this document | Owner approval. |
-| Change records | `docs/plans/changes/CHANGE-NN.md` (not yet created) | The first bounded change creates the directory. |
+| Change records | `docs/plans/changes/CHANGE-NN.md` | CHANGE-01 is the first record; accepted records are historical. |
 | Documentation navigation | `README.md` Docs section and `AGENTS.md` file map | Add, move, or delete a document and update both. |
 
 Conflict rule: if two authorities disagree, **stop and record the conflict** in the active
@@ -198,9 +198,10 @@ and the persistence contract.
 - **Public API:** 45 symbols across 21 modules, enumerated by
   `docs/plans/api-surface.json` and enforced by
   `tests/architecture/test_api_surface.py`. Anything outside that surface is internal.
-- **Native contract:** `fsrs_core._native` exposes exactly seven functions plus
-  `__version__`. `src/fsrs_core/_native.pyi` is hand-written and documents units,
-  including microseconds.
+- **Native contract:** `fsrs_core._native` exposes seven scheduling/optimizer
+  functions plus four simulation functions and `__version__`.
+  `src/fsrs_core/_native.pyi` is hand-written and documents units, including
+  microseconds and simulation day indices.
 - **Import compatibility:** `PyFsrsEngine` remains the public scheduler name. The old
   `py-fsrs` implementation lives in `adapters/fsrs/reference_engine.py` and is used only
   by parity tests.
@@ -227,7 +228,7 @@ consumer application (owns database, HTTP, UI)
         ▼
 src/fsrs_core/   kernel → domain → ports → application → adapters/fsrs
         │                                                   │
-        │                                                   ├─ PyO3 fsrs_core._native (7 functions)
+        │                                                   ├─ PyO3 fsrs_core._native (11 functions)
         │                                                   ▼
         │                                         crates/fsrs-full-core (pure Rust)
         │                                                   │
@@ -314,8 +315,8 @@ behavior changed, and a benchmark re-read.
 
 ### 6.2 Change records
 
-Future records live at `docs/plans/changes/CHANGE-NN.md`. That directory does not exist
-today; the first bounded change creates it. Do not commit placeholders or empty folders.
+Records live at `docs/plans/changes/CHANGE-NN.md`. The directory exists and
+`CHANGE-01` is the first entry. Do not commit placeholders or empty folders.
 
 Every record states:
 
@@ -553,7 +554,7 @@ tested, integrated, release-ready, and released are distinct states.
 | `docs/plans/progress/phase-0.md` … `phase-7.md` | Historical build record and gate evidence. |
 | `benchmarks/results/` | Archived scheduler and optimizer measurements. |
 | `src/fsrs_core/_native.pyi` | Hand-written native contract with units. |
-| `docs/plans/changes/CHANGE-NN.md` | Future bounded-change records; not yet created. |
+| `docs/plans/changes/CHANGE-NN.md` | Bounded-change records; `CHANGE-01` is the first. |
 
 ### 11.2 Rules
 
@@ -602,6 +603,10 @@ Accepting a risk requires owner approval and a review date.
 | R-012 | The A10 check hardcodes machine-specific sibling paths and cannot run in CI. | 3/4 | 12 | Document it as local-only; consider environment-driven paths in a future change. | Script inspection; run from the intended workspace. | Maintainer | Open | 2026-12-07 |
 | R-013 | The untracked nested `fsrs-full/` clone or duplicate workspace directories are mistaken for this repository. | 2/3 | 6 | Confirm the working directory and remote before editing; never commit the nested clone. | `git status`; `git remote -v`; repository root check. | Maintainer | Open | 2026-12-07 |
 | R-014 | Regenerating the large golden corpus in CI adds time and can obscure a real parity failure. | 3/3 | 9 | Regenerate only in the parity job; keep the reference-engine provenance; separate generation from the parity assertion. | CI job timing; clear parity output. | Maintainer | Open | 2026-12-07 |
+| R-015 | `optimal_retention` is slow (16–180 simulations per evaluation) and cannot be cancelled. | 3/3 | 9 | Keep it off the interactive path; grid plus `expected_workload` bracketing; `auto` skips it above 200k card-days; explicit `method=optimal` only. | Forecast tests; simulated CLI runs. | Maintainer | Open | Each simulation change |
+| R-016 | Invalid probability rows or edge inputs could panic inside the upstream simulator. | 4/3 | 12 | Validate weights, retention, limits, card state and every probability row before calling; map failures to `SimulationError`. | Rust unit tests; `tests/unit/adapters/test_simulation_adapter.py`. | Maintainer | Open | Each simulation change |
+| R-017 | Schedule and upstream projections diverge because of f32 vs f64, timezone/DST and exact step delays. | 3/3 | 9 | Every result carries `method` and `assumptions`; `both` returns a divergence block; the two are never averaged. | `test_forecast.py`; `docs/simulation.md`. | Maintainer | Open | Each simulation change |
+| R-018 | A finite forecast horizon hides backlog or an unbounded schedule. | 3/3 | 9 | Report `truncated`, `backlog_at_end`, `pending_new_at_end`; a truncated scenario is never feasible. | `test_review_limit_builds_a_backlog_and_truncates`. | Maintainer | Open | Each simulation change |
 
 ### 12.2 Change requests
 
@@ -729,8 +734,9 @@ security reviews.
 | CI workflow | **Committed**, 2026-11-07; unproven until the first green run. |
 | Release | **Implemented and locally packaged**, not released. |
 
-Current mode: maintenance and controlled enhancement. There is no active change record
-and no greenfield work.
+Current mode: maintenance and controlled enhancement. `CHANGE-01` (simulation,
+forecasting and retention experiments) is the active record; there is no
+greenfield work.
 
 Known gaps are tracked with `GAP-NN`. At adoption:
 
@@ -841,7 +847,8 @@ Accepted records are historical; supersede rather than rewrite.
 REQ-API-NNN      public Python API, imports, signatures, errors
 REQ-SCHED-NNN    scheduler formulas, state machine, intervals, fuzzing
 REQ-OPT-NNN      optimizer items, thresholds, 21 parameters, non-persistence
-REQ-NATIVE-NNN   fsrs_core._native ABI, 7 functions, units, error mapping
+REQ-NATIVE-NNN   fsrs_core._native ABI, 11 functions, units, error mapping
+REQ-SIM-NNN      forecasting, retention experiments, synthetic histories, deck export
 REQ-CLI-NNN      fsrs-full / fsrs-full-cli, JSONL/CSV, exit codes
 REQ-DB-NNN       ports, UnitOfWork, run_store_contract, contract version
 REQ-PAR-NNN      bit-exact scheduler and optimizer parity

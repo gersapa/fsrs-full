@@ -233,3 +233,7 @@ method is a breaking change and requires a coordinated update in both repos.
 - Optimizer results: `fsrs_core` computes a 21-parameter vector and never
   persists it. Applying or storing a fit is the caller's responsibility. A
   shared optimizer-result store would be a new, separately versioned contract.
+- Simulation and forecast state: `ForecastService` is read-only. It pages through
+  the existing `list_due_cards` / `list_new_cards` queries and never calls a write
+  method. Forecasts, scenario results and retention grids are derived values; if
+  an application wants to cache them, that is its own store, not this contract.

@@ -303,3 +303,20 @@ Result files: `benchmarks/results/scheduler_bench.json`,
 4. **It does not claim a PyInstaller build works out of the box.** The wheel
    ships the extension; a PyInstaller consumer must collect `fsrs_core._native`
    explicitly. That is a packaging note for `fsrs_cards`, not a parity result.
+
+## 8. Simulation parity
+
+`tests/parity/test_simulation_parity.py` compares the aggregate simulator against
+`fsrs-rs-python 0.9.3`, which bundles the same `fsrs 6.6.2`:
+
+- `simulate` — every daily series (`memorized`, `review`, `learn`, `cost`,
+  `correct`, cumulative `introduced`) and `average_desired_retention` is
+  compared exactly; floats use `struct.pack("<f", x)`.
+- `optimal_retention` — the returned retention is compared as f32 (marked slow).
+- `seed=None` is asserted to match the upstream fixed seed 42.
+
+Scope limits, stated rather than hidden: the Python binding does not expose
+`existing_cards`, `expected_workload` or `extract_simulator_config`, so those are
+covered by Rust unit tests and invariants. The schedule-accurate path is covered
+by `tests/unit/application/test_forecast.py` instead, because it deliberately
+models learning steps and study days that the aggregate simulator does not.

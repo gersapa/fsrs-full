@@ -24,12 +24,13 @@ crates/fsrs-full-core/        pure Rust: params, memory, scheduler, fuzz,
 adapters/fsrs/                RustFsrsEngine, RustOptimizer, py-fsrs mapping
         ↑
 application/                  EffectiveConfigResolver, due/queue policies,
-                              Review/Queue/Stats services, replay, OptimizerService
+                              Review/Queue/Stats/Forecast services, replay,
+                              OptimizerService, shared elapsed-day rule
         ↑
 ports/                        SchedulerEngine, ParameterOptimizer, repositories, UnitOfWork
         ↑
 domain/                       Card, ReviewLog, SchedulingPreset, UserSettings,
-                              EffectiveConfig, optimizer DTOs
+                              EffectiveConfig, optimizer and simulation DTOs
         ↑
 kernel/                       IDs, enums, StudyDay, StudyCalendar, Clock,
                               errors, FSRS-6 defaults
@@ -298,16 +299,22 @@ for tests and the CLI demo, not for production.
 | `.../fuzz.rs` | fuzz range and draw |
 | `.../optimizer.rs` | item construction and `fsrs::compute_parameters` |
 | `.../policy.rs` | 400/1,000 thresholds and the due rule |
-| `crates/fsrs-full-py` | PyO3 surface `fsrs_core._native` |
+| `.../simulation.rs` | guarded wrapper over `fsrs::simulate`, workload and `optimal_retention` |
+| `crates/fsrs-full-py` | PyO3 surface `fsrs_core._native` (11 functions) |
 | `crates/fsrs-full-cli` | batch `optimize` / `status` without Python |
 | `kernel/` | IDs, enums, study calendar, clock, errors, FSRS-6 defaults |
-| `domain/` | entities, presets, settings, DTOs, optimizer DTOs |
-| `ports/` | `SchedulerEngine`, `ParameterOptimizer`, repositories, `UnitOfWork` |
-| `application/` | effective config, due/queue policy, services, replay, `OptimizerService` |
-| `adapters/fsrs/` | the native engine and optimizer, py-fsrs mapping, reference engine |
+| `domain/` | entities, presets, settings, DTOs, optimizer and simulation DTOs |
+| `ports/` | `SchedulerEngine`, `ParameterOptimizer`, `SimulationEngine`, repositories, `UnitOfWork` |
+| `application/` | effective config, due/queue policy, services, replay, `OptimizerService`, `SimulationService`, `ForecastService`, shared `elapsed_days` |
+| `adapters/fsrs/` | the native engine, optimizer and simulator, py-fsrs mapping, reference engine |
 | `adapters/memory/` | dict-backed store for tests |
 | `testing/` | reusable repository contract suite |
-| `cli/` | `fsrs-full` entry point, demo, `compare`, `selfcheck` |
+| `cli/` | `fsrs-full` entry point, demo, deck loader, forecasts, `compare`, `selfcheck` |
+
+Simulation is read-only. `ForecastService` loads cards through the existing
+paginated repository ports, never calls a write method, and adds no persistence
+query. `docs/simulation.md` documents the assumptions, the deck schema and the
+two-engine split.
 
 ## Upstream sync
 

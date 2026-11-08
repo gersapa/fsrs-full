@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import uuid4
 
 from fsrs_core.domain.card import Card
@@ -31,6 +31,7 @@ from fsrs_core.ports.unit_of_work import UnitOfWork, UnitOfWorkFactory
 
 from .due_policy import apply_due_policy
 from .effective_config import EffectiveConfigResolver
+from .elapsed import elapsed_days as _elapsed_days
 from .replay import ReviewReplayer
 
 
@@ -47,17 +48,6 @@ def _coerce_rating(value: object) -> Rating:
         return Rating(value)
     except ValueError as exc:
         raise ValidationError(f"rating must be between 1 and 4, got {value!r}") from exc
-
-
-def _elapsed_days(card: Card, at: datetime, calendar: StudyCalendar) -> tuple[int, int]:
-    if card.state is State.NEW or card.last_review is None:
-        return 0, 0
-    study_days = calendar.elapsed_study_days(card.last_review, at)
-    if card.state in (State.LEARNING, State.RELEARNING):
-        real_elapsed = at - card.last_review
-        engine_days = 0 if real_elapsed < timedelta(days=1) else study_days
-        return study_days, engine_days
-    return study_days, study_days
 
 
 def _offset_minutes(at: datetime, calendar: StudyCalendar) -> int:
