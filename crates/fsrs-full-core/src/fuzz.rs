@@ -58,6 +58,45 @@ pub fn fuzz_range(interval_days: i64, maximum_interval: u32) -> (i64, i64) {
     (min_ivl, max_ivl)
 }
 
+/// Inclusive `(low, high)` fuzz bounds for an interval, using the previous
+/// interval as a lower-bound constraint.
+///
+/// This is FSRS Helper's `utils.get_fuzz_range`, not [`fuzz_range`]:
+///
+/// * delta is computed from the **original** interval;
+/// * the centre interval is capped to `maximum_interval` before rounding;
+/// * there is no `< 3` early exit;
+/// * when the interval grows past `last_interval_days`, the low bound is raised
+///   to `last_interval_days + 1`;
+/// * both ends use round-half-to-even.
+///
+/// Load balancing and sibling dispersion use these bounds as candidate
+/// intervals; [`apply_fuzz`] remains the py-fsrs draw path and may reach
+/// `high + 1`.
+pub fn fuzz_bounds(
+    interval_days: i64,
+    last_interval_days: i64,
+    maximum_interval: i64,
+) -> (i64, i64) {
+    let mut delta = 1.0_f64;
+    for (start, end, factor) in FUZZ_RANGES {
+        delta += factor * ((interval_days as f64).min(end) - start).max(0.0);
+    }
+
+    let interval = interval_days.min(maximum_interval);
+    let mut min_ivl = (interval as f64 - delta).round_ties_even() as i64;
+    let mut max_ivl = (interval as f64 + delta).round_ties_even() as i64;
+
+    min_ivl = min_ivl.max(2);
+    max_ivl = max_ivl.min(maximum_interval);
+    if interval > last_interval_days {
+        min_ivl = min_ivl.max(last_interval_days + 1);
+    }
+    min_ivl = min_ivl.min(max_ivl);
+
+    (min_ivl, max_ivl)
+}
+
 /// Apply fuzzing to an interval in whole days.
 ///
 /// `draw` is the uniform sample in `[0, 1)`; `None` means "use the crate RNG".
@@ -101,6 +140,28 @@ mod tests {
         let mut max_ivl = (interval_days as f64 + delta).round_ties_even() as i64;
         min_ivl = min_ivl.max(2);
         max_ivl = max_ivl.min(i64::from(maximum_interval));
+        min_ivl = min_ivl.min(max_ivl);
+        (min_ivl, max_ivl)
+    }
+
+    /// FSRS Helper `utils.get_fuzz_range`, transcribed for the new primitive.
+    fn reference_bounds(
+        interval_days: i64,
+        last_interval_days: i64,
+        maximum_interval: i64,
+    ) -> (i64, i64) {
+        let mut delta = 1.0_f64;
+        for (start, end, factor) in FUZZ_RANGES {
+            delta += factor * ((interval_days as f64).min(end) - start).max(0.0);
+        }
+        let interval = interval_days.min(maximum_interval);
+        let mut min_ivl = (interval as f64 - delta).round_ties_even() as i64;
+        let mut max_ivl = (interval as f64 + delta).round_ties_even() as i64;
+        min_ivl = min_ivl.max(2);
+        max_ivl = max_ivl.min(maximum_interval);
+        if interval > last_interval_days {
+            min_ivl = min_ivl.max(last_interval_days + 1);
+        }
         min_ivl = min_ivl.min(max_ivl);
         (min_ivl, max_ivl)
     }
@@ -157,6 +218,52 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fuzz_bounds_matches_fsrs_helper_get_fuzz_range() {
+        for maximum in [1_i64, 2, 10, 365, 36500] {
+            for interval in 0..=500 {
+                let mut lasts = vec![0, 1, 2, 3, 5, 10, 50, 100];
+                for delta in [-1, 0, 1] {
+                    let candidate = interval + delta;
+                    if candidate >= 0 {
+                        lasts.push(candidate);
+                    }
+                }
+                lasts.sort_unstable();
+                lasts.dedup();
+                for last in lasts {
+                    assert_eq!(
+                        fuzz_bounds(interval, last, maximum),
+                        reference_bounds(interval, last, maximum),
+                        "interval {interval}, last {last}, max {maximum}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fuzz_bounds_edge_values() {
+        assert_eq!(fuzz_bounds(0, 0, 36500), (1, 1));
+        assert_eq!(fuzz_bounds(1, 0, 36500), (2, 2));
+        assert_eq!(fuzz_bounds(2, 0, 36500), (2, 3));
+        assert_eq!(fuzz_bounds(3, 0, 36500), (2, 4));
+        assert_eq!(fuzz_bounds(10, 9, 36500), (10, 12));
+        assert_eq!(fuzz_bounds(10, 10, 36500), (8, 12));
+        assert_eq!(fuzz_bounds(100, 10, 5), (2, 5));
+        assert_eq!(fuzz_bounds(4, 4, 36500), (3, 5));
+    }
+
+    #[test]
+    fn fuzz_bounds_is_not_fuzz_range_for_short_intervals() {
+        // The helper range has no `< 3` early exit and raises low when the
+        // interval grows past the previous one.
+        assert_eq!(fuzz_range(2, 365), (2, 2));
+        assert_eq!(fuzz_bounds(2, 0, 365), (2, 3));
+        assert_eq!(fuzz_bounds(10, 9, 365), (10, 12));
+        assert_eq!(fuzz_bounds(10, 10, 365), (8, 12));
     }
 
     #[test]

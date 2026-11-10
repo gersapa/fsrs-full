@@ -25,7 +25,11 @@ from fsrs_core.domain.card import Card
 from fsrs_core.domain.config import SchedulerConfig
 from fsrs_core.domain.dto import ReviewOutcome
 from fsrs_core.kernel.enums import Rating, State
-from fsrs_core.kernel.errors import InvalidSchedulerConfig, SchedulerEngineError
+from fsrs_core.kernel.errors import (
+    InvalidSchedulerConfig,
+    SchedulerEngineError,
+    ValidationError,
+)
 from fsrs_core.kernel.study_calendar import as_utc
 
 MICROS_PER_SECOND = 1_000_000
@@ -179,6 +183,67 @@ class RustFsrsEngine:
             raise SchedulerEngineError(str(exc)) from exc
         except Exception as exc:
             raise SchedulerEngineError(str(exc)) from exc
+
+    def next_interval(
+        self,
+        stability: float,
+        desired_retention: float,
+        decay: float,
+        maximum_interval: int,
+    ) -> int:
+        """Pure FSRS interval for an explicit retention and negative decay."""
+        try:
+            return int(
+                _native.next_interval(
+                    stability,
+                    desired_retention,
+                    decay,
+                    maximum_interval,
+                )
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        except Exception as exc:
+            raise SchedulerEngineError(str(exc)) from exc
+
+    def retrievability_at(
+        self,
+        stability: float,
+        elapsed_days: int,
+        decay: float,
+    ) -> float:
+        """Pure retrievability for an explicit negative decay."""
+        try:
+            return float(
+                _native.retrievability_at(
+                    stability,
+                    elapsed_days,
+                    decay,
+                )
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        except Exception as exc:
+            raise SchedulerEngineError(str(exc)) from exc
+
+    def fuzz_bounds(
+        self,
+        interval_days: int,
+        last_interval_days: int,
+        maximum_interval: int,
+    ) -> tuple[int, int]:
+        """FSRS Helper fuzz bounds, including the previous-interval rule."""
+        try:
+            low, high = _native.fuzz_bounds(
+                interval_days,
+                last_interval_days,
+                maximum_interval,
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        except Exception as exc:
+            raise SchedulerEngineError(str(exc)) from exc
+        return int(low), int(high)
 
 
 #: The name the consumer app imports (see ``docs/plans/api-surface.json``). It is

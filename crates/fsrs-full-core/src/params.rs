@@ -53,8 +53,16 @@ pub fn decay(weights: &[f64; WEIGHT_COUNT]) -> f64 {
 }
 
 /// The reference's `Scheduler._FACTOR`: `0.9 ** (1 / DECAY) - 1`.
+///
+/// Extracted so planning primitives that take an explicit decay use the same
+/// expression as the preset-derived path.
+pub fn factor_for_decay(decay: f64) -> f64 {
+    0.9_f64.powf(1.0 / decay) - 1.0
+}
+
+/// The reference's `Scheduler._FACTOR`: `0.9 ** (1 / DECAY) - 1`.
 pub fn factor(weights: &[f64; WEIGHT_COUNT]) -> f64 {
-    0.9_f64.powf(1.0 / decay(weights)) - 1.0
+    factor_for_decay(decay(weights))
 }
 
 /// Everything the scheduler needs beyond the card itself.
@@ -226,5 +234,18 @@ mod tests {
         let expected = 0.9_f64.powf(1.0 / -0.1542) - 1.0;
         assert_eq!(params.factor().to_bits(), expected.to_bits());
         assert!(params.factor() > 0.0);
+    }
+
+    #[test]
+    fn factor_for_decay_matches_the_weight_derived_factor() {
+        let params = default_params();
+        assert_eq!(
+            factor_for_decay(params.decay()).to_bits(),
+            params.factor().to_bits()
+        );
+        for decay in [-0.1, -0.1542, -0.2, -0.5, -0.8] {
+            let expected = 0.9_f64.powf(1.0 / decay) - 1.0;
+            assert_eq!(factor_for_decay(decay).to_bits(), expected.to_bits());
+        }
     }
 }

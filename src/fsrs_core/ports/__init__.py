@@ -1,5 +1,6 @@
 """Ports implemented by infrastructure adapters."""
 
+from .planning import PlanningMath
 from .repositories import (
     CardRepository,
     DailySlotKind,
@@ -14,6 +15,7 @@ from .unit_of_work import UnitOfWork, UnitOfWorkFactory
 __all__ = [
     "CardRepository",
     "DailySlotKind",
+    "PlanningMath",
     "PresetRepository",
     "ReviewLogRepository",
     "SchedulerEngine",

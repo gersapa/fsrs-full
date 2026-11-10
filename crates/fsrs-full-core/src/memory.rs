@@ -13,7 +13,9 @@
 //! algebra: floating-point addition and multiplication are not associative, so
 //! `a * b * c` must not become `a * (b * c)`.
 
-use crate::params::{SchedulerParams, MAX_DIFFICULTY, MIN_DIFFICULTY, STABILITY_MIN};
+use crate::params::{
+    factor_for_decay, SchedulerParams, MAX_DIFFICULTY, MIN_DIFFICULTY, STABILITY_MIN,
+};
 use crate::types::Rating;
 
 /// Euler's number, spelled out because `py-fsrs` writes `math.e ** x`.
@@ -208,8 +210,16 @@ pub fn retrievability(
     let Some(stability) = stability else {
         return 0.0;
     };
-    let factor = params.factor();
-    let decay = params.decay();
+    retrievability_at(stability, elapsed_engine_days, params.decay())
+}
+
+/// Retrievability after `elapsed_engine_days` for an explicit decay exponent.
+///
+/// `decay` is the negative FSRS-6 exponent (`-w[20]`), not the positive weight.
+/// Keeping it explicit lets planning code use the decay stored for a card or a
+/// target preset without rebuilding a [`SchedulerParams`].
+pub fn retrievability_at(stability: f64, elapsed_engine_days: u32, decay: f64) -> f64 {
+    let factor = factor_for_decay(decay);
     let base = 1.0 + factor * f64::from(elapsed_engine_days) / stability;
     base.powf(decay)
 }
@@ -233,15 +243,32 @@ fn round_days(raw: f64) -> i64 {
 /// min(ivl, maximum_interval)
 /// ```
 pub fn next_interval(params: &SchedulerParams, stability: f64) -> u32 {
-    let factor = params.factor();
-    let decay = params.decay();
+    next_interval_with_decay(
+        stability,
+        params.desired_retention,
+        params.decay(),
+        params.maximum_interval,
+    )
+}
 
-    let raw = (stability / factor) * (params.desired_retention.powf(1.0 / decay) - 1.0);
+/// The next review interval for an explicit retention and decay.
+///
+/// `decay` is the negative FSRS-6 exponent (`-w[20]`). The one-day floor and the
+/// `maximum_interval` cap are applied after half-to-even rounding, exactly like
+/// the preset-derived [`next_interval`] wrapper.
+pub fn next_interval_with_decay(
+    stability: f64,
+    desired_retention: f64,
+    decay: f64,
+    maximum_interval: u32,
+) -> u32 {
+    let factor = factor_for_decay(decay);
+    let raw = (stability / factor) * (desired_retention.powf(1.0 / decay) - 1.0);
 
     // `round_days` yields an integer; `max`/`min` then match the reference's
     // `max(ivl, 1)` / `min(ivl, maximum_interval)`.
     let rounded = round_days(raw);
-    let clamped = rounded.max(1).min(i64::from(params.maximum_interval));
+    let clamped = rounded.max(1).min(i64::from(maximum_interval));
     clamped as u32
 }
 
@@ -364,6 +391,56 @@ mod tests {
         // The same ties are *not* what f64::round() or an `as i64` cast produce.
         assert_ne!(2.5_f64.round() as i64, round_days(2.5));
         assert_eq!(2.9_f64 as i64, 2);
+    }
+
+    #[test]
+    fn next_interval_with_decay_matches_the_preset_wrapper() {
+        let params = params();
+        for stability in [0.001, 0.01, 0.1, 0.5, 1.0, 2.5, 10.0, 100.0, 10_000.0] {
+            for maximum in [1_u32, 2, 3, 10, 365, 36500] {
+                let mut custom = params.clone();
+                custom.maximum_interval = maximum;
+                assert_eq!(
+                    next_interval_with_decay(
+                        stability,
+                        custom.desired_retention,
+                        custom.decay(),
+                        maximum,
+                    ),
+                    next_interval(&custom, stability),
+                    "stability {stability}, maximum {maximum}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn next_interval_with_explicit_retention_and_decay() {
+        assert_eq!(next_interval_with_decay(10.0, 0.9, -0.2, 36500), 10);
+        assert_eq!(next_interval_with_decay(10.0, 0.8, -0.2, 36500), 30);
+        assert_eq!(next_interval_with_decay(0.001, 0.9, -0.2, 36500), 1);
+        assert_eq!(next_interval_with_decay(1e6, 0.9, -0.2, 365), 365);
+    }
+
+    #[test]
+    fn retrievability_at_matches_the_preset_wrapper() {
+        let params = params();
+        for stability in [0.001, 0.1, 1.0, 10.0, 100.0] {
+            for elapsed in [0_u32, 1, 2, 10, 365] {
+                assert_eq!(
+                    retrievability_at(stability, elapsed, params.decay()).to_bits(),
+                    retrievability(&params, Some(stability), elapsed).to_bits(),
+                    "stability {stability}, elapsed {elapsed}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn retrievability_at_is_one_at_zero_elapsed() {
+        for decay in [-0.1, -0.1542, -0.2, -0.5, -0.8] {
+            assert_eq!(retrievability_at(10.0, 0, decay), 1.0);
+        }
     }
 
     #[test]

@@ -300,11 +300,11 @@ for tests and the CLI demo, not for production.
 | `.../optimizer.rs` | item construction and `fsrs::compute_parameters` |
 | `.../policy.rs` | 400/1,000 thresholds and the due rule |
 | `.../simulation.rs` | guarded wrapper over `fsrs::simulate`, workload and `optimal_retention` |
-| `crates/fsrs-full-py` | PyO3 surface `fsrs_core._native` (11 functions) |
+| `crates/fsrs-full-py` | PyO3 surface `fsrs_core._native` (14 functions) |
 | `crates/fsrs-full-cli` | batch `optimize` / `status` without Python |
 | `kernel/` | IDs, enums, study calendar, clock, errors, FSRS-6 defaults |
 | `domain/` | entities, presets, settings, DTOs, optimizer and simulation DTOs |
-| `ports/` | `SchedulerEngine`, `ParameterOptimizer`, `SimulationEngine`, repositories, `UnitOfWork` |
+| `ports/` | `SchedulerEngine`, `PlanningMath`, `ParameterOptimizer`, `SimulationEngine`, repositories, `UnitOfWork` |
 | `application/` | effective config, due/queue policy, services, replay, `OptimizerService`, `SimulationService`, `ForecastService`, shared `elapsed_days` |
 | `adapters/fsrs/` | the native engine, optimizer and simulator, py-fsrs mapping, reference engine |
 | `adapters/memory/` | dict-backed store for tests |
@@ -315,6 +315,27 @@ Simulation is read-only. `ForecastService` loads cards through the existing
 paginated repository ports, never calls a write method, and adds no persistence
 query. `docs/simulation.md` documents the assumptions, the deck schema and the
 two-engine split.
+
+### Planning math primitives
+
+FSRS Helper-style scheduling needs three pure FSRS primitives that the review
+path never had to expose:
+
+| Primitive | Contract |
+|---|---|
+| `next_interval(stability, desired_retention, decay, maximum_interval)` | half-to-even rounding, one-day floor, maximum cap |
+| `retrievability_at(stability, elapsed_days, decay)` | the forgetting curve for an explicit negative decay (`-w[20]`) |
+| `fuzz_bounds(interval_days, last_interval_days, maximum_interval)` | FSRS Helper `get_fuzz_range`; not py-fsrs `fuzz_range` |
+
+`PlanningMath` (`ports/planning.py`) is the pure port; `RustFsrsEngine` implements
+it beside `SchedulerEngine` without widening the scheduler protocol. Read-only
+replay is already provided by `ReviewReplayer`, which returns a rebuilt `Card`
+without saving or committing.
+
+Planning **policy** is not part of this package: weighted interval selection,
+seeded RNG, easy days, advance/postpone, flatten, schedule break, sibling
+dispersion, due-date writes and audit rows belong to the consuming application.
+`fsrs-full` never owns a collection, deck or note.
 
 ## Upstream sync
 
@@ -350,7 +371,7 @@ make an upstream change fail loudly rather than silently alter results.
 |---|---|
 | **DB** | Schema, migrations, SQL/ORM, transactions; implements these ports |
 | **Content** | Notes, decks as knowledge categories, tags, media, card creation, retention overrides |
-| **Planning** | Priority, deadlines, urgency scores, block/deck/item hierarchy |
+| **Planning** | Priority, deadlines, urgency scores, block/deck/item hierarchy; planning **policy** uses the pure `PlanningMath` primitives |
 | **Session** | Study flow, interleaving, queue-order randomization, undo/bury/suspend, cram |
 | **articleSRS** | Sibling scheduler for articles/books/videos; shares only the kernel |
 | **Importer** | CSV/Anki/other imports |
@@ -360,6 +381,10 @@ Cross-module workflows (article → cards, priority → queue, deck override →
 belong to the app/content/planning layers. This module never imports them. These
 modules belong to the consuming application or to separate repositories; they are not
 a roadmap for `fsrs-full`.
+
+The pure FSRS math those modules need — interval, retrievability and fuzz bounds —
+now lives here as `PlanningMath`. Only the policy layer stays outside; it consumes
+these primitives and never reimplements the formulas.
 
 Optimization used to be on this list. It now lives in `crates/fsrs-full-core`, which
 is the point of the package.

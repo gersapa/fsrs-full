@@ -13,7 +13,7 @@ resolver = "2"
 members = ["crates/fsrs-full-core", "crates/fsrs-full-py", "crates/fsrs-full-cli"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.77"
 license = "MIT"
@@ -32,7 +32,7 @@ serde_json = "1"
 # database, no clock -- the CLI only needs to compare ISO-8601 instants.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 assert_cmd = "~2.1"
-fsrs-full-core = { path = "crates/fsrs-full-core", version = "0.2.0" }
+fsrs-full-core = { path = "crates/fsrs-full-core", version = "0.3.0" }
 
 # The optimizer's output must be bit-identical to `fsrs-rs-python 0.9.3`, whose
 # wheel ships LLVM-optimized code. At `opt-level = 0` the trainer's float

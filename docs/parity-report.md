@@ -320,3 +320,25 @@ Scope limits, stated rather than hidden: the Python binding does not expose
 covered by Rust unit tests and invariants. The schedule-accurate path is covered
 by `tests/unit/application/test_forecast.py` instead, because it deliberately
 models learning steps and study days that the aggregate simulator does not.
+
+## 9. Planning math (CHANGE-02)
+
+`tests/parity/test_planning_parity.py` compares the three pure planning
+primitives against formulas transcribed from FSRS Helper
+(`tests/parity/reference_planning.py`, MIT attribution):
+
+- `next_interval` vs the helper's `utils.next_interval`, capped at
+  `maximum_interval` over stability, retention, decay and cap grids;
+- `retrievability_at` vs `utils.power_forgetting_curve`, compared with
+  `struct.pack("<d", ...)` exact equality;
+- `fuzz_bounds` vs `utils.get_fuzz_range` over intervals `0..=500`, several
+  previous intervals and caps `{1, 2, 10, 365, 36500}`, exact integer equality.
+
+The intentional difference from py-fsrs is pinned: `fuzz_range(2, 365)` is
+`(2, 2)` while FSRS Helper's `fuzz_bounds(2, 0, 365)` is `(2, 3)`. Existing
+scheduler, optimizer and simulation parity suites and fixtures are unchanged;
+no golden corpus was regenerated.
+
+Result on 2026-11-10: all planning grids pass with zero mismatches; the release
+scheduler benchmark (200,000 calls, repeat 3) remains 3.07x, so A7 continues to
+pass.

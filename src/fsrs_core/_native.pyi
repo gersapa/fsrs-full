@@ -152,6 +152,53 @@ def fuzz_range(interval_days: int, maximum_interval: int) -> tuple[int, int]:
         deliberately.
     """
 
+def next_interval(
+    stability: float,
+    desired_retention: float,
+    decay: float,
+    maximum_interval: int,
+) -> int:
+    """Next review interval in whole days for an explicit retention and decay.
+
+    ``decay`` is the **negative** FSRS-6 exponent ``-w[20]`` (for example
+    ``-0.1542``); positive values are rejected. The raw interval is rounded
+    half-to-even, floored at one day, then capped at ``maximum_interval``.
+
+    FSRS Helper's ``utils.next_interval`` is uncapped; pass the preset's
+    ``maximum_interval`` to reproduce the scheduler's behaviour, or a very large
+    value to obtain the uncapped helper value.
+    """
+
+def retrievability_at(stability: float, elapsed_days: int, decay: float) -> float:
+    """Recall probability after ``elapsed_days`` for an explicit decay.
+
+    ``decay`` is the negative FSRS-6 exponent ``-w[20]``. ``elapsed_days`` is a
+    non-negative whole-day count; ``0`` returns ``1.0``. This is the same formula
+    as :func:`retrievability`, but without a preset parameter vector.
+    """
+
+def fuzz_bounds(
+    interval_days: int,
+    last_interval_days: int,
+    maximum_interval: int,
+) -> tuple[int, int]:
+    """FSRS Helper fuzz bounds, including the previous-interval lower bound.
+
+    This is FSRS Helper's ``utils.get_fuzz_range``, **not** :func:`fuzz_range`:
+
+    * there is no ``interval_days < 3`` early exit;
+    * delta is computed from the original interval, then the centre interval is
+      capped at ``maximum_interval`` before rounding;
+    * when the interval grows past ``last_interval_days``, ``low`` is raised to
+      ``last_interval_days + 1``;
+    * both ends use round-half-to-even and the final result satisfies
+      ``low <= high``.
+
+    Load balancing selects a candidate day from these bounds; it must not use
+    :func:`fuzz_range` or the engine's internal fuzz draw, which have py-fsrs
+    semantics and can reach ``high + 1``.
+    """
+
 def optimization_status(
     review_count: int,
     card_count: int,

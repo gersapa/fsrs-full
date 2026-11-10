@@ -30,6 +30,10 @@ repository, behind the same version number, and are tested by the same suite**.
 - **Workload forecasts, what-if scenarios, retention experiments and synthetic
   histories** — a schedule-accurate path through the real engine plus the official
   aggregate simulator, exposed through Python services and the `fsrs-full` CLI.
+- **Planning math primitives for FSRS Helper-style policy** — `next_interval`,
+  `retrievability_at`, `fuzz_bounds` and read-only replay through `ReviewReplayer`.
+  Weighted selection, easy days, advance/postpone, flatten, break and sibling
+  dispersion remain application policy.
 - **Python keeps what is not FSRS**: DTOs, study-day and timezone arithmetic, the due
   policy, services, ports, and persistence contracts. No `datetime`, timezone or UUID
   ever crosses into Rust.
@@ -208,7 +212,7 @@ package. See `docs/parity-report.md` for the full measurements and their noise b
 ```console
 $ uv sync --all-groups
 $ uv run maturin develop --release      # --release: benchmarks measure this build
-$ uv run pytest                         # 455 tests
+$ uv run pytest                         # 526 tests (1 skipped)
 $ uv run mypy
 $ uv run ruff check
 $ cargo test --workspace

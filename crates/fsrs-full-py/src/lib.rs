@@ -92,6 +92,56 @@ fn check_weights(py: Python<'_>, weights: &[f64; WEIGHT_COUNT]) -> PyResult<()> 
     }
 }
 
+/// Require a positive, finite scalar.
+fn require_positive_finite(value: f64, name: &str) -> PyResult<()> {
+    if !value.is_finite() || value <= 0.0 {
+        return Err(PyValueError::new_err(format!(
+            "{name} must be a positive finite number"
+        )));
+    }
+    Ok(())
+}
+
+/// Require a retention strictly inside `(0, 1)`.
+fn require_retention(value: f64) -> PyResult<()> {
+    if !value.is_finite() || !(0.0 < value && value < 1.0) {
+        return Err(PyValueError::new_err(
+            "desired_retention must be between 0 and 1",
+        ));
+    }
+    Ok(())
+}
+
+/// Require the negative FSRS-6 decay exponent (`-w[20]`).
+fn require_decay(value: f64) -> PyResult<()> {
+    if !value.is_finite() || value >= 0.0 {
+        return Err(PyValueError::new_err(
+            "decay must be a negative finite number",
+        ));
+    }
+    Ok(())
+}
+
+/// Convert a non-negative day count to `u32` with a `ValueError` on overflow.
+fn day_count(value: i64, name: &str) -> PyResult<u32> {
+    if value < 0 {
+        return Err(PyValueError::new_err(format!(
+            "{name} must be non-negative"
+        )));
+    }
+    u32::try_from(value).map_err(|_| PyValueError::new_err(format!("{name} is too large")))
+}
+
+/// Validate a maximum interval, which must be at least one day.
+fn validated_maximum_interval(value: i64) -> PyResult<u32> {
+    if value < 1 {
+        return Err(PyValueError::new_err(
+            "maximum_interval must be at least one day",
+        ));
+    }
+    u32::try_from(value).map_err(|_| PyValueError::new_err("maximum_interval is too large"))
+}
+
 /// Validate a scheduler configuration.
 ///
 /// Raises `ValueError` whose message starts with
@@ -272,6 +322,55 @@ fn compute_parameters(
 #[pyo3(signature = (interval_days, maximum_interval))]
 fn fuzz_range(interval_days: i64, maximum_interval: u32) -> PyResult<(i64, i64)> {
     Ok(fuzz::fuzz_range(interval_days, maximum_interval))
+}
+
+/// Next interval for an explicit retention and negative decay (`-w[20]`).
+#[pyfunction]
+#[pyo3(signature = (stability, desired_retention, decay, maximum_interval))]
+fn next_interval(
+    stability: f64,
+    desired_retention: f64,
+    decay: f64,
+    maximum_interval: i64,
+) -> PyResult<u32> {
+    require_positive_finite(stability, "stability")?;
+    require_retention(desired_retention)?;
+    require_decay(decay)?;
+    let maximum = validated_maximum_interval(maximum_interval)?;
+    Ok(memory::next_interval_with_decay(
+        stability,
+        desired_retention,
+        decay,
+        maximum,
+    ))
+}
+
+/// Retrievability after `elapsed_days` for an explicit negative decay.
+#[pyfunction]
+#[pyo3(signature = (stability, elapsed_days, decay))]
+fn retrievability_at(stability: f64, elapsed_days: i64, decay: f64) -> PyResult<f64> {
+    require_positive_finite(stability, "stability")?;
+    require_decay(decay)?;
+    let elapsed = day_count(elapsed_days, "elapsed_days")?;
+    Ok(memory::retrievability_at(stability, elapsed, decay))
+}
+
+/// FSRS Helper fuzz bounds, including the previous-interval lower bound.
+#[pyfunction]
+#[pyo3(signature = (interval_days, last_interval_days, maximum_interval))]
+fn fuzz_bounds(
+    interval_days: i64,
+    last_interval_days: i64,
+    maximum_interval: i64,
+) -> PyResult<(i64, i64)> {
+    let interval = day_count(interval_days, "interval_days")?;
+    let last_interval = day_count(last_interval_days, "last_interval_days")?;
+    let maximum = validated_maximum_interval(maximum_interval)?;
+    Ok(fuzz::fuzz_bounds(
+        i64::from(interval),
+        i64::from(last_interval),
+        i64::from(maximum),
+    ))
 }
 
 /// Evaluate the "optimization is due" policy.
@@ -697,6 +796,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(retrievability, m)?)?;
     m.add_function(wrap_pyfunction!(compute_parameters, m)?)?;
     m.add_function(wrap_pyfunction!(fuzz_range, m)?)?;
+    m.add_function(wrap_pyfunction!(next_interval, m)?)?;
+    m.add_function(wrap_pyfunction!(retrievability_at, m)?)?;
+    m.add_function(wrap_pyfunction!(fuzz_bounds, m)?)?;
     m.add_function(wrap_pyfunction!(optimization_status, m)?)?;
     m.add_function(wrap_pyfunction!(build_items, m)?)?;
     m.add_function(wrap_pyfunction!(simulate, m)?)?;

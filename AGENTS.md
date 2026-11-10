@@ -47,7 +47,7 @@ uv run pytest                       # full suite, ~2 min
 uv run pytest tests/unit/application/test_forecast.py -v   # schedule forecasts
 uv run pytest tests/integration/test_cli_simulate.py -v     # deck export + commands
 uv run pytest tests/parity -v       # the parity contract; never weaken
-cargo test --workspace              # 11 CLI + 67 core + 3 ulp probe
+cargo test --workspace              # 11 CLI + 81 core + 3 ulp probe
 uv run mypy
 uv run ruff check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -78,7 +78,7 @@ measured.
 | A2 | 0 scheduler mismatches over ≥ 250,000 single reviews |
 | A3 | 0 mismatches over ≥ 5,000 multi-review chains |
 | A4 | bit-identical 21-parameter vectors vs `fsrs-rs-python 0.9.3` |
-| A5 | public API surface identical (45 symbols across 21 modules) |
+| A5 | no removal or rename of the 45 consumer symbols across 21 modules; additive public symbols such as `PlanningMath` are allowed |
 | A6 | `import fsrs_core` does not import py-fsrs |
 | A7 | scheduler ≥ **2×** the old `py-fsrs` adapter, **measured on a release build** |
 | A8 | optimizer **no material regression** (median ≥ 0.95×) and **no torch** |
@@ -92,6 +92,9 @@ measured.
 | A16 | invalid probability rows, zero deck/horizon and over-deck cards return `SimulationError`, never panic |
 | A17 | the upstream wrapper never sees a `datetime`, timezone or UUID; `fsrs = "=6.6.2"` stays pinned |
 | A18 | synthetic histories are deterministic for a fixed seed and their JSONL is accepted by `fsrs-full optimize` |
+| A19 | `next_interval`, `retrievability_at` and `fuzz_bounds` are bit-identical to the transcribed FSRS Helper reference over the documented grids |
+| A20 | `PlanningMath` exposes exactly the three pure primitives on `PyFsrsEngine`; read-only replay remains `ReviewReplayer` with no save or commit |
+| A21 | no persistence schema, repository port, review-log or policy change is introduced |
 
 **A7 was amended** to name the release build, because the original gate command built a
 debug extension and would have failed at 1.79× for no real reason.
@@ -118,15 +121,22 @@ reference, including its bugs.
   input; the app passed it for nothing. Reproduced, not fixed.
 - **`_native.fuzz_range` takes an `int`**, not a float or a `timedelta`, and may return
   `lo > maximum_interval` for small caps.
+- **`_native.fuzz_bounds` is not `fuzz_range`.** It is FSRS Helper's
+  `get_fuzz_range`: no `< 3` early exit, delta from the original interval,
+  cap-before-round, `last_interval + 1` lower bound, final `low = min(low, high)`.
+  Do not merge the two.
+- **Planning decay is negative.** `next_interval` and `retrievability_at` take
+  `-w[20]` (for example `-0.1542`), not the positive weight.
 
 ## 5. Where things live
 
 ```text
 crates/fsrs-full-core/src/    params, memory, scheduler, fuzz, optimizer, policy, review
 crates/fsrs-full-core/src/simulation.rs   upstream simulator wrapper (guards + plain DTOs)
-crates/fsrs-full-py/src/      the 11 PyO3 functions (fsrs_core._native)
+crates/fsrs-full-py/src/      the 14 PyO3 functions (fsrs_core._native)
 crates/fsrs-full-cli/         batch binary
 src/fsrs_core/_native.pyi     the native contract with units (microseconds!)
+src/fsrs_core/ports/planning.py  PlanningMath: next_interval, retrievability_at, fuzz_bounds
 src/fsrs_core/adapters/fsrs/  RustFsrsEngine, RustOptimizer, py-fsrs mapping,
                               reference_engine.py (dev only)
 src/fsrs_core/domain/simulation.py       forecast, scenario and retention DTOs
@@ -199,3 +209,8 @@ Never bump either without a green parity run.
 All FSRS logic is Rust. What stays in Python is calendar bookkeeping (timezone, DST,
 study days), DTOs, services, ports, and `parameters_hash`. If a change would put FSRS
 math in Python or a `datetime` in Rust, it is wrong.
+
+Planning **policy** stays in the consuming app: weighted interval selection, easy days,
+advance/postpone, flatten, schedule break, sibling dispersion, due-date writes and audit
+rows. `fsrs-full` exposes only the pure math (`PlanningMath`) and read-only replay
+(`ReviewReplayer`); it never owns collection data or writes a card.

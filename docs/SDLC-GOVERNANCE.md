@@ -13,9 +13,9 @@
   authentication, a product brief, an initialization report, an ADR tree, a slice
   roadmap, pnpm/Playwright, and `CLAUDE.md` — is explicitly replaced or marked
   non-applicable in Appendix E.
-- **Lifecycle stage:** `fsrs-full` 0.2.0 is implemented and locally packaged. This
-  document governs maintenance and controlled enhancement from that baseline; it does not
-  authorize a greenfield rebuild.
+- **Lifecycle stage:** `fsrs-full` 0.3.0 is in progress on the locally packaged
+  0.2.0 baseline. This document governs maintenance and controlled enhancement from
+  that baseline; it does not authorize a greenfield rebuild.
 
 ## 0. Purpose and document model
 
@@ -195,11 +195,12 @@ debt and does not block a change.
 This repository has no UI. Its design surface is the Python API, the native ABI, the CLI,
 and the persistence contract.
 
-- **Public API:** 45 symbols across 21 modules, enumerated by
+- **Public API:** the 45 consumer symbols across 21 modules remain enumerated by
   `docs/plans/api-surface.json` and enforced by
-  `tests/architecture/test_api_surface.py`. Anything outside that surface is internal.
+  `tests/architecture/test_api_surface.py`; additive symbols such as `PlanningMath`
+  are allowed. Anything outside that surface is internal.
 - **Native contract:** `fsrs_core._native` exposes seven scheduling/optimizer
-  functions plus four simulation functions and `__version__`.
+  functions, three planning-math functions, four simulation functions and `__version__`.
   `src/fsrs_core/_native.pyi` is hand-written and documents units, including
   microseconds and simulation day indices.
 - **Import compatibility:** `PyFsrsEngine` remains the public scheduler name. The old
@@ -228,7 +229,7 @@ consumer application (owns database, HTTP, UI)
         ▼
 src/fsrs_core/   kernel → domain → ports → application → adapters/fsrs
         │                                                   │
-        │                                                   ├─ PyO3 fsrs_core._native (11 functions)
+        │                                                   ├─ PyO3 fsrs_core._native (14 functions)
         │                                                   ▼
         │                                         crates/fsrs-full-core (pure Rust)
         │                                                   │
@@ -607,6 +608,7 @@ Accepting a risk requires owner approval and a review date.
 | R-016 | Invalid probability rows or edge inputs could panic inside the upstream simulator. | 4/3 | 12 | Validate weights, retention, limits, card state and every probability row before calling; map failures to `SimulationError`. | Rust unit tests; `tests/unit/adapters/test_simulation_adapter.py`. | Maintainer | Open | Each simulation change |
 | R-017 | Schedule and upstream projections diverge because of f32 vs f64, timezone/DST and exact step delays. | 3/3 | 9 | Every result carries `method` and `assumptions`; `both` returns a divergence block; the two are never averaged. | `test_forecast.py`; `docs/simulation.md`. | Maintainer | Open | Each simulation change |
 | R-018 | A finite forecast horizon hides backlog or an unbounded schedule. | 3/3 | 9 | Report `truncated`, `backlog_at_end`, `pending_new_at_end`; a truncated scenario is never feasible. | `test_review_limit_builds_a_backlog_and_truncates`. | Maintainer | Open | Each simulation change |
+| R-019 | FSRS Helper formulas are transcribed into parity tests, not imported; an upstream change is not detected automatically. | 3/2 | 6 | Keep the transcribed reference module and grids; review the add-on release notes when the helper changes. | `tests/parity/test_planning_parity.py`; `docs/parity-report.md`. | Maintainer | Open | Each planning change |
 
 ### 12.2 Change requests
 
@@ -847,8 +849,9 @@ Accepted records are historical; supersede rather than rewrite.
 REQ-API-NNN      public Python API, imports, signatures, errors
 REQ-SCHED-NNN    scheduler formulas, state machine, intervals, fuzzing
 REQ-OPT-NNN      optimizer items, thresholds, 21 parameters, non-persistence
-REQ-NATIVE-NNN   fsrs_core._native ABI, 11 functions, units, error mapping
+REQ-NATIVE-NNN   fsrs_core._native ABI, 14 functions, units, error mapping
 REQ-SIM-NNN      forecasting, retention experiments, synthetic histories, deck export
+REQ-PLAN-NNN     planning math primitives: interval, retrievability, fuzz bounds
 REQ-CLI-NNN      fsrs-full / fsrs-full-cli, JSONL/CSV, exit codes
 REQ-DB-NNN       ports, UnitOfWork, run_store_contract, contract version
 REQ-PAR-NNN      bit-exact scheduler and optimizer parity
