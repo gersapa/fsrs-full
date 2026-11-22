@@ -91,4 +91,4 @@
   future work in
   [`docs/plans/future/performance-optional.md`](../future/performance-optional.md).
 - **Owner approval:** requested with this change.
-- **Commit links:** to be filled by the commit that lands this record.
+- **Commit links:** `9cd8653` (the commit that lands this record).
