@@ -76,13 +76,14 @@ pub fn fuzz_range(interval_days: i64, maximum_interval: u32) -> (i64, i64) {
 pub fn fuzz_bounds(
     interval_days: i64,
     last_interval_days: i64,
-    maximum_interval: i64,
+    maximum_interval: u32,
 ) -> (i64, i64) {
     let mut delta = 1.0_f64;
     for (start, end, factor) in FUZZ_RANGES {
         delta += factor * ((interval_days as f64).min(end) - start).max(0.0);
     }
 
+    let maximum_interval = i64::from(maximum_interval);
     let interval = interval_days.min(maximum_interval);
     let mut min_ivl = (interval as f64 - delta).round_ties_even() as i64;
     let mut max_ivl = (interval as f64 + delta).round_ties_even() as i64;
@@ -222,7 +223,7 @@ mod tests {
 
     #[test]
     fn fuzz_bounds_matches_fsrs_helper_get_fuzz_range() {
-        for maximum in [1_i64, 2, 10, 365, 36500] {
+        for maximum in [1_u32, 2, 10, 365, 36500] {
             for interval in 0..=500 {
                 let mut lasts = vec![0, 1, 2, 3, 5, 10, 50, 100];
                 for delta in [-1, 0, 1] {
@@ -236,7 +237,7 @@ mod tests {
                 for last in lasts {
                     assert_eq!(
                         fuzz_bounds(interval, last, maximum),
-                        reference_bounds(interval, last, maximum),
+                        reference_bounds(interval, last, i64::from(maximum)),
                         "interval {interval}, last {last}, max {maximum}"
                     );
                 }

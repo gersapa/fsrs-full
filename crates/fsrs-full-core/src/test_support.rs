@@ -17,23 +17,22 @@ pub const MINUTE_US: i64 = 60 * 1_000_000;
 /// A scheduler with the reference defaults: 1 min / 10 min learning steps,
 /// 10 min relearning, retention 0.9, no fuzzing (so tests are deterministic).
 pub fn default_params() -> SchedulerParams {
-    SchedulerParams {
-        weights: DEFAULT_WEIGHTS,
-        desired_retention: 0.9,
-        learning_steps_us: vec![MINUTE_US, 10 * MINUTE_US],
-        relearning_steps_us: vec![10 * MINUTE_US],
-        maximum_interval: 36_500,
-        enable_fuzzing: false,
-    }
+    SchedulerParams::new(
+        DEFAULT_WEIGHTS,
+        0.9,
+        vec![MINUTE_US, 10 * MINUTE_US],
+        vec![10 * MINUTE_US],
+        36_500,
+        false,
+    )
 }
 
 /// The default scheduler with custom step lists.
 pub fn params_with_steps(learning: &[i64], relearning: &[i64]) -> SchedulerParams {
-    SchedulerParams {
-        learning_steps_us: learning.to_vec(),
-        relearning_steps_us: relearning.to_vec(),
-        ..default_params()
-    }
+    let mut params = default_params();
+    params.learning_steps_us = learning.to_vec();
+    params.relearning_steps_us = relearning.to_vec();
+    params
 }
 
 /// Build a card state in one line.

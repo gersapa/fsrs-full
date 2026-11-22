@@ -300,7 +300,7 @@ for tests and the CLI demo, not for production.
 | `.../optimizer.rs` | item construction and `fsrs::compute_parameters` |
 | `.../policy.rs` | 400/1,000 thresholds and the due rule |
 | `.../simulation.rs` | guarded wrapper over `fsrs::simulate`, workload and `optimal_retention` |
-| `crates/fsrs-full-py` | PyO3 surface `fsrs_core._native` (14 functions) |
+| `crates/fsrs-full-py` | PyO3 surface `fsrs_core._native` (14 functions + `NativeScheduler`) |
 | `crates/fsrs-full-cli` | batch `optimize` / `status` without Python |
 | `kernel/` | IDs, enums, study calendar, clock, errors, FSRS-6 defaults |
 | `domain/` | entities, presets, settings, DTOs, optimizer and simulation DTOs |
@@ -328,9 +328,11 @@ path never had to expose:
 | `fuzz_bounds(interval_days, last_interval_days, maximum_interval)` | FSRS Helper `get_fuzz_range`; not py-fsrs `fuzz_range` |
 
 `PlanningMath` (`ports/planning.py`) is the pure port; `RustFsrsEngine` implements
-it beside `SchedulerEngine` without widening the scheduler protocol. Read-only
-replay is already provided by `ReviewReplayer`, which returns a rebuilt `Card`
-without saving or committing.
+it beside `SchedulerEngine` without widening the scheduler protocol. The engine
+also caches a prevalidated native `NativeScheduler` per configuration, so the
+review path does not re-extract weights or rebuild step vectors on every call.
+Read-only replay is already provided by `ReviewReplayer`, which returns a rebuilt
+`Card` without saving or committing.
 
 Planning **policy** is not part of this package: weighted interval selection,
 seeded RNG, easy days, advance/postpone, flatten, schedule break, sibling

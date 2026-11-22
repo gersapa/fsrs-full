@@ -161,15 +161,15 @@ fn validate_config(
     let weights = weights_array(&weights)?;
     check_weights(py, &weights)?;
 
-    let params = SchedulerParams {
+    let params = SchedulerParams::new(
         weights,
         desired_retention,
         learning_steps_us,
         relearning_steps_us,
         maximum_interval,
         // `validate_config` never reviews, so fuzzing is irrelevant here.
-        enable_fuzzing: false,
-    };
+        false,
+    );
     params
         .validate()
         .map_err(|error| PyValueError::new_err(error.to_string()))
@@ -208,6 +208,41 @@ fn review(
     // always surfaced from `review` too.
     check_weights(py, &weights)?;
 
+    let params = SchedulerParams::new(
+        weights,
+        desired_retention,
+        learning_steps_us,
+        relearning_steps_us,
+        maximum_interval,
+        enable_fuzzing,
+    );
+
+    run_review(
+        &params,
+        state,
+        step,
+        stability,
+        difficulty,
+        rating,
+        elapsed_engine_days,
+        enable_fuzzing,
+        fuzz_draw,
+    )
+}
+
+/// Run one review against a prevalidated parameter set.
+#[allow(clippy::too_many_arguments)]
+fn run_review(
+    params: &SchedulerParams,
+    state: u8,
+    step: Option<u32>,
+    stability: Option<f64>,
+    difficulty: Option<f64>,
+    rating: u8,
+    elapsed_engine_days: u32,
+    enable_fuzzing: bool,
+    fuzz_draw: Option<f64>,
+) -> PyResult<(u8, Option<u32>, f64, f64, i64)> {
     let card = CardState {
         state: SchedState::from_u8(state).map_err(invalid_input)?,
         step,
@@ -222,16 +257,9 @@ fn review(
         elapsed_engine_days,
         fuzz_draw,
     };
-    let params = SchedulerParams {
-        weights,
-        desired_retention,
-        learning_steps_us,
-        relearning_steps_us,
-        maximum_interval,
-        enable_fuzzing,
-    };
 
-    let result = scheduler::review(&input, &params).map_err(invalid_input)?;
+    let result =
+        scheduler::review_with_fuzzing(&input, params, enable_fuzzing).map_err(invalid_input)?;
     Ok((
         result.state.as_u8(),
         result.step,
@@ -239,6 +267,117 @@ fn review(
         result.difficulty,
         result.interval_micros,
     ))
+}
+
+/// `(rating, state, step, stability, difficulty, interval_micros)`.
+type PreviewRow = (u8, u8, Option<u32>, f64, f64, i64);
+
+/// Prevalidated scheduler parameters for the Python adapter.
+///
+/// Constructing this class validates the weights and configuration once. Its
+/// `review`, `preview` and `retrievability` methods then reuse the cached
+/// decay/factor values and step lists instead of re-extracting them from Python
+/// on every call.
+#[pyclass]
+struct NativeScheduler {
+    params: SchedulerParams,
+}
+
+#[pymethods]
+impl NativeScheduler {
+    #[new]
+    #[pyo3(signature = (weights, desired_retention, learning_steps_us, relearning_steps_us, maximum_interval, enable_fuzzing))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        py: Python<'_>,
+        weights: Vec<f64>,
+        desired_retention: f64,
+        learning_steps_us: Vec<i64>,
+        relearning_steps_us: Vec<i64>,
+        maximum_interval: u32,
+        enable_fuzzing: bool,
+    ) -> PyResult<Self> {
+        let weights = weights_array(&weights)?;
+        check_weights(py, &weights)?;
+        let params = SchedulerParams::new(
+            weights,
+            desired_retention,
+            learning_steps_us,
+            relearning_steps_us,
+            maximum_interval,
+            enable_fuzzing,
+        );
+        params
+            .validate()
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(Self { params })
+    }
+
+    #[pyo3(signature = (state, step, stability, difficulty, rating, elapsed_engine_days, enable_fuzzing, fuzz_draw=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn review(
+        &self,
+        state: u8,
+        step: Option<u32>,
+        stability: Option<f64>,
+        difficulty: Option<f64>,
+        rating: u8,
+        elapsed_engine_days: u32,
+        enable_fuzzing: bool,
+        fuzz_draw: Option<f64>,
+    ) -> PyResult<(u8, Option<u32>, f64, f64, i64)> {
+        run_review(
+            &self.params,
+            state,
+            step,
+            stability,
+            difficulty,
+            rating,
+            elapsed_engine_days,
+            enable_fuzzing,
+            fuzz_draw,
+        )
+    }
+
+    #[pyo3(signature = (stability, elapsed_engine_days))]
+    fn retrievability(&self, stability: Option<f64>, elapsed_engine_days: u32) -> f64 {
+        memory::retrievability(&self.params, stability, elapsed_engine_days)
+    }
+
+    #[pyo3(signature = (state, step, stability, difficulty, elapsed_engine_days))]
+    fn preview(
+        &self,
+        state: u8,
+        step: Option<u32>,
+        stability: Option<f64>,
+        difficulty: Option<f64>,
+        elapsed_engine_days: u32,
+    ) -> PyResult<Vec<PreviewRow>> {
+        let mut rows = Vec::with_capacity(4);
+        for rating in Rating::ALL {
+            let (state_after, step_after, stability_after, difficulty_after, interval_micros) =
+                run_review(
+                    &self.params,
+                    state,
+                    step,
+                    stability,
+                    difficulty,
+                    rating.as_u8(),
+                    elapsed_engine_days,
+                    false,
+                    None,
+                )?;
+            rows.push((
+                rating.as_u8(),
+                state_after,
+                step_after,
+                stability_after,
+                difficulty_after,
+                interval_micros,
+            ));
+        }
+        Ok(rows)
+    }
 }
 
 /// Map a core error onto the Python exception the reference would have raised.
@@ -274,17 +413,17 @@ fn retrievability(
     elapsed_engine_days: u32,
 ) -> PyResult<f64> {
     check_weights(py, &weights)?;
-    let params = SchedulerParams {
+    let params = SchedulerParams::new(
         weights,
         desired_retention,
         // Retrievability reads only `DECAY` and `FACTOR` (from `w[20]`), so the
         // step lists and the interval cap are unreachable; the values below are
         // placeholders that no code path consults.
-        learning_steps_us: Vec::new(),
-        relearning_steps_us: Vec::new(),
-        maximum_interval: u32::MAX,
-        enable_fuzzing: false,
-    };
+        Vec::new(),
+        Vec::new(),
+        u32::MAX,
+        false,
+    );
     Ok(memory::retrievability(
         &params,
         stability,
@@ -369,7 +508,7 @@ fn fuzz_bounds(
     Ok(fuzz::fuzz_bounds(
         i64::from(interval),
         i64::from(last_interval),
-        i64::from(maximum),
+        maximum,
     ))
 }
 
@@ -805,6 +944,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(expected_workload, m)?)?;
     m.add_function(wrap_pyfunction!(optimal_retention, m)?)?;
     m.add_function(wrap_pyfunction!(extract_simulator_config, m)?)?;
+    m.add_class::<NativeScheduler>()?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

@@ -85,9 +85,44 @@ pub struct SchedulerParams {
     pub maximum_interval: u32,
     /// Whether intervals may be fuzzed. Parity runs disable fuzzing.
     pub enable_fuzzing: bool,
+    /// `-w[20]`, cached so the review path never recomputes it.
+    pub decay: f64,
+    /// `0.9 ** (1 / decay) - 1`, cached so the review path never recomputes it.
+    pub factor: f64,
+    /// `initial_difficulty(Easy, clamp=False)`, cached for `next_difficulty`.
+    pub initial_easy_difficulty: f64,
 }
 
 impl SchedulerParams {
+    /// Build a parameter set and cache the derived decay/factor values.
+    ///
+    /// The caller is responsible for validating the weights and the remaining
+    /// configuration with [`SchedulerParams::validate`].
+    pub fn new(
+        weights: [f64; WEIGHT_COUNT],
+        desired_retention: f64,
+        learning_steps_us: Vec<i64>,
+        relearning_steps_us: Vec<i64>,
+        maximum_interval: u32,
+        enable_fuzzing: bool,
+    ) -> Self {
+        let decay = decay(&weights);
+        let factor = factor_for_decay(decay);
+        let exponent = weights[5] * 3.0;
+        let initial_easy_difficulty = weights[4] - std::f64::consts::E.powf(exponent) + 1.0;
+        Self {
+            weights,
+            desired_retention,
+            learning_steps_us,
+            relearning_steps_us,
+            maximum_interval,
+            enable_fuzzing,
+            decay,
+            factor,
+            initial_easy_difficulty,
+        }
+    }
+
     /// Validate the parameter vector and the configuration.
     ///
     /// Weight bounds come first and are the only check `py-fsrs` performs
@@ -123,12 +158,12 @@ impl SchedulerParams {
 
     /// `DECAY = -w[20]`.
     pub fn decay(&self) -> f64 {
-        decay(&self.weights)
+        self.decay
     }
 
     /// `FACTOR = 0.9 ** (1 / DECAY) - 1`.
     pub fn factor(&self) -> f64 {
-        factor(&self.weights)
+        self.factor
     }
 }
 

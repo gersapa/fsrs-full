@@ -98,6 +98,55 @@ def review(
     :raises ValueError: If the configuration or the card state is invalid.
     """
 
+class NativeScheduler:
+    """Prevalidated parameters for repeated review calls.
+
+    Construction validates the weights and configuration once. The methods then
+    reuse the cached decay/factor values, step lists and bounds instead of
+    re-extracting them from Python on every call. The public scheduler port uses
+    this internally; application code should normally use ``PyFsrsEngine``.
+    """
+
+    def __init__(
+        self,
+        weights: Sequence[float],
+        desired_retention: float,
+        learning_steps_us: Sequence[int],
+        relearning_steps_us: Sequence[int],
+        maximum_interval: int,
+        enable_fuzzing: bool,
+    ) -> None: ...
+
+    def review(
+        self,
+        state: int,
+        step: int | None,
+        stability: float | None,
+        difficulty: float | None,
+        rating: int,
+        elapsed_engine_days: int,
+        enable_fuzzing: bool,
+        fuzz_draw: float | None = None,
+    ) -> tuple[int, int | None, float, float, int]: ...
+
+    def retrievability(
+        self,
+        stability: float | None,
+        elapsed_engine_days: int,
+    ) -> float: ...
+
+    def preview(
+        self,
+        state: int,
+        step: int | None,
+        stability: float | None,
+        difficulty: float | None,
+        elapsed_engine_days: int,
+    ) -> list[tuple[int, int, int | None, float, float, int]]:
+        """Return one ``(rating, state, step, stability, difficulty, micros)``
+        row per rating in ``1..4`` with fuzzing disabled."""
+        ...
+
 def retrievability(
     weights: Sequence[float],
     desired_retention: float,

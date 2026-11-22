@@ -113,6 +113,16 @@ def test_parameters_hash_ignores_retention() -> None:
     assert changed.parameters_hash != config.parameters_hash
 
 
+def test_with_retention_reuses_the_config_when_unchanged() -> None:
+    config = SchedulerConfig()
+    assert config.with_retention(config.desired_retention) is config
+
+    changed = config.with_retention(0.95)
+    assert changed is not config
+    assert changed.desired_retention == 0.95
+    assert changed.parameters == config.parameters
+
+
 def test_daily_limits_validation() -> None:
     assert DailyLimits().new_per_day == 20
     with pytest.raises(ValidationError):

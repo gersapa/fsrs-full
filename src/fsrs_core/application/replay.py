@@ -57,19 +57,26 @@ class ReviewReplayer:
         deck_retention_override: float | None = None,
         verify: bool = True,
         fuzzing: bool = False,
+        ordered: bool = False,
     ) -> Card:
         """Replay logs into a card.
 
         ``verify`` checks each recomputed pre-state against the stored log; set it
         to False when replaying under changed parameters. ``fuzzing`` is passed to
         the engine; reschedule deliberately uses False for deterministic results.
+        ``ordered`` says the caller already sorted by
+        ``(review_time, sequence, id)``; the default keeps the public method safe.
         """
-        ordered = sorted(logs, key=lambda log: (log.review_time, log.sequence, log.id))
-        if not ordered:
+        sequence = (
+            list(logs)
+            if ordered
+            else sorted(logs, key=lambda log: (log.review_time, log.sequence, log.id))
+        )
+        if not sequence:
             return card
 
-        first = ordered[0]
-        for log in ordered:
+        first = sequence[0]
+        for log in sequence:
             if log.user_id != card.user_id or log.card_id != card.id:
                 raise ReplayMismatch("review log does not belong to this card")
 
@@ -100,7 +107,10 @@ class ReviewReplayer:
                 version=card.version,
             )
 
-        for log in ordered:
+        effective = resolver.resolve(preset, history, deck_retention_override)
+        calendars: dict[tuple[str, int], StudyCalendar] = {}
+
+        for log in sequence:
             if verify and not _state_matches(
                 history,
                 state=log.state_before,
@@ -113,7 +123,6 @@ class ReviewReplayer:
                     f"{history.state.name}/{history.step} != "
                     f"{log.state_before.name}/{log.step_before}"
                 )
-            effective = resolver.resolve(preset, history, deck_retention_override)
             outcome = engine.review(
                 history,
                 log.rating,
@@ -124,7 +133,13 @@ class ReviewReplayer:
                 duration_ms=log.duration_ms,
                 fuzzing=fuzzing,
             )
-            calendar = StudyCalendar.from_timezone(log.timezone, log.day_start_hour)
+            calendar_key = (log.timezone, log.day_start_hour)
+            calendar = calendars.get(calendar_key)
+            if calendar is None:
+                calendar = StudyCalendar.from_timezone(
+                    log.timezone, log.day_start_hour
+                )
+                calendars[calendar_key] = calendar
             due = apply_due_policy(outcome, calendar, log.review_time)
             history = replace(
                 history,
@@ -142,7 +157,7 @@ class ReviewReplayer:
         # Preserve the current card's counters when they are ahead of the stored
         # history (imported/truncated histories); otherwise the replay itself is
         # the source of truth.
-        reps = max(card.reps, len(ordered))
+        reps = max(card.reps, len(sequence))
         return replace(
             history,
             reps=reps,

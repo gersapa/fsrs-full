@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime, timedelta
+from functools import lru_cache
 
 from fsrs_core import _native
 from fsrs_core.domain.card import Card
@@ -31,9 +32,11 @@ from fsrs_core.kernel.errors import (
     ValidationError,
 )
 from fsrs_core.kernel.study_calendar import as_utc
+from fsrs_core.ports.planning import PlanningMath
 
 MICROS_PER_SECOND = 1_000_000
 SECONDS_PER_DAY = 86_400
+ONE_MICROSECOND = timedelta(microseconds=1)
 
 #: Prefixes of the ``ValueError`` messages ``_native`` raises while *validating a
 #: configuration*. They are part of the documented native contract (see
@@ -45,24 +48,72 @@ _CONFIG_ERROR_PREFIXES = (
 )
 
 
-def _steps_us(steps: tuple[timedelta, ...]) -> list[int]:
+@lru_cache(maxsize=256)
+def _steps_us(steps: tuple[timedelta, ...]) -> tuple[int, ...]:
     """Convert learning/relearning steps to integer microseconds.
 
     ``py-fsrs`` compares ``timedelta`` objects; the native engine compares plain
-    integer microseconds, so the conversion happens exactly once per call and is
-    exact: ``timedelta / timedelta`` is a float carrying the whole microsecond
-    count, which ``round`` turns into an ``int`` without loss.
+    integer microseconds. The conversion is exact: ``timedelta / timedelta`` is a
+    float carrying the whole microsecond count, which ``round`` turns into an
+    ``int`` without loss.
+
+    ``SchedulerConfig`` stores steps as tuples, so identical steps reuse the same
+    cached conversion even when the config object is new.
     """
-    micros = timedelta(microseconds=1)
-    return [round(step / micros) for step in steps]
+    return tuple(round(step / ONE_MICROSECOND) for step in steps)
 
 
 def _is_config_error(exc: ValueError) -> bool:
     return str(exc).startswith(_CONFIG_ERROR_PREFIXES)
 
 
-class RustFsrsEngine:
-    """FSRS-6 engine backed by ``fsrs_core._native``."""
+class RustFsrsEngine(PlanningMath):
+    """FSRS-6 engine backed by ``fsrs_core._native``.
+
+    Also implements the ``SchedulerEngine`` protocol structurally; inheriting
+    ``PlanningMath`` makes mypy enforce the three planning signatures.
+    """
+
+    def __init__(self) -> None:
+        self._handle_cache: tuple[SchedulerConfig, _native.NativeScheduler] | None = None
+        self._handles: dict[SchedulerConfig, _native.NativeScheduler] = {}
+
+    def _handle(self, config: SchedulerConfig) -> _native.NativeScheduler:
+        """Return a prevalidated native handle, reusing it for the same config.
+
+        ``EffectiveConfigResolver`` returns the preset's own config object when
+        no retention override changes it, so the identity check hits on the
+        common path. A small value-keyed cache also covers callers that rebuild
+        an equal ``SchedulerConfig``; hashing the frozen config is cheaper than
+        revalidating and re-extracting it natively.
+        """
+        cached = self._handle_cache
+        if cached is not None and cached[0] is config:
+            return cached[1]
+        cached_handle = self._handles.get(config)
+        if cached_handle is not None:
+            self._handle_cache = (config, cached_handle)
+            return cached_handle
+        try:
+            handle = _native.NativeScheduler(
+                config.parameters,
+                config.desired_retention,
+                _steps_us(config.learning_steps),
+                _steps_us(config.relearning_steps),
+                config.maximum_interval,
+                config.enable_fuzzing,
+            )
+        except ValueError as exc:
+            if _is_config_error(exc):
+                raise InvalidSchedulerConfig(str(exc)) from exc
+            raise SchedulerEngineError(str(exc)) from exc
+        except Exception as exc:  # the native boundary must not leak foreign types
+            raise SchedulerEngineError(str(exc)) from exc
+        if len(self._handles) >= 8:
+            self._handles.clear()
+        self._handles[config] = handle
+        self._handle_cache = (config, handle)
+        return handle
 
     def validate_config(self, config: SchedulerConfig) -> None:
         try:
@@ -76,44 +127,19 @@ class RustFsrsEngine:
         except ValueError as exc:
             raise InvalidSchedulerConfig(str(exc)) from exc
 
-    def review(
+    def _outcome(
         self,
         card: Card,
         rating: Rating,
-        at_utc: datetime,
+        at: datetime,
         elapsed_study_days: int,
         elapsed_engine_days: int,
-        config: SchedulerConfig,
-        *,
-        duration_ms: int | None = None,
-        fuzzing: bool | None = None,
+        state: int,
+        step: int | None,
+        stability: float,
+        difficulty: float,
+        interval_micros: int,
     ) -> ReviewOutcome:
-        # ``duration_ms`` is recorded in the review log by the caller; FSRS-6 does
-        # not use it in any formula, and the state machine has no equivalent input.
-        at = as_utc(at_utc)
-        try:
-            state, step, stability, difficulty, interval_micros = _native.review(
-                int(card.state),
-                card.step,
-                card.stability,
-                card.difficulty,
-                int(rating),
-                elapsed_engine_days,
-                config.parameters,
-                config.desired_retention,
-                _steps_us(config.learning_steps),
-                _steps_us(config.relearning_steps),
-                config.maximum_interval,
-                config.enable_fuzzing if fuzzing is None else fuzzing,
-                None,
-            )
-        except ValueError as exc:
-            if _is_config_error(exc):
-                raise InvalidSchedulerConfig(str(exc)) from exc
-            raise SchedulerEngineError(str(exc)) from exc
-        except Exception as exc:  # the native boundary must not leak foreign types
-            raise SchedulerEngineError(str(exc)) from exc
-
         state_after = State(state)
         due_raw = at + timedelta(microseconds=interval_micros)
         # ``//`` on Python ints floors, which is what ``timedelta`` normalisation
@@ -138,6 +164,53 @@ class RustFsrsEngine:
             elapsed_engine_days=elapsed_engine_days,
         )
 
+    def review(
+        self,
+        card: Card,
+        rating: Rating,
+        at_utc: datetime,
+        elapsed_study_days: int,
+        elapsed_engine_days: int,
+        config: SchedulerConfig,
+        *,
+        duration_ms: int | None = None,
+        fuzzing: bool | None = None,
+    ) -> ReviewOutcome:
+        # ``duration_ms`` is recorded in the review log by the caller; FSRS-6 does
+        # not use it in any formula, and the state machine has no equivalent input.
+        at = as_utc(at_utc)
+        handle = self._handle(config)
+        try:
+            state, step, stability, difficulty, interval_micros = handle.review(
+                int(card.state),
+                card.step,
+                card.stability,
+                card.difficulty,
+                int(rating),
+                elapsed_engine_days,
+                config.enable_fuzzing if fuzzing is None else fuzzing,
+                None,
+            )
+        except ValueError as exc:
+            if _is_config_error(exc):
+                raise InvalidSchedulerConfig(str(exc)) from exc
+            raise SchedulerEngineError(str(exc)) from exc
+        except Exception as exc:  # the native boundary must not leak foreign types
+            raise SchedulerEngineError(str(exc)) from exc
+
+        return self._outcome(
+            card,
+            rating,
+            at,
+            elapsed_study_days,
+            elapsed_engine_days,
+            state,
+            step,
+            stability,
+            difficulty,
+            interval_micros,
+        )
+
     def preview(
         self,
         card: Card,
@@ -146,17 +219,35 @@ class RustFsrsEngine:
         elapsed_engine_days: int,
         config: SchedulerConfig,
     ) -> Mapping[Rating, ReviewOutcome]:
+        at = as_utc(at_utc)
+        handle = self._handle(config)
+        try:
+            rows = handle.preview(
+                int(card.state),
+                card.step,
+                card.stability,
+                card.difficulty,
+                elapsed_engine_days,
+            )
+        except ValueError as exc:
+            raise SchedulerEngineError(str(exc)) from exc
+        except Exception as exc:
+            raise SchedulerEngineError(str(exc)) from exc
+
         return {
-            rating: self.review(
+            Rating(row[0]): self._outcome(
                 card,
-                rating,
-                at_utc,
+                Rating(row[0]),
+                at,
                 elapsed_study_days,
                 elapsed_engine_days,
-                config,
-                fuzzing=False,
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                row[5],
             )
-            for rating in Rating
+            for row in rows
         }
 
     def retrievability(
@@ -168,15 +259,9 @@ class RustFsrsEngine:
     ) -> float:
         if card.last_review is None or card.stability is None:
             return 0.0
+        handle = self._handle(config)
         try:
-            return float(
-                _native.retrievability(
-                    config.parameters,
-                    config.desired_retention,
-                    card.stability,
-                    elapsed_engine_days,
-                )
-            )
+            return float(handle.retrievability(card.stability, elapsed_engine_days))
         except ValueError as exc:
             if _is_config_error(exc):
                 raise InvalidSchedulerConfig(str(exc)) from exc

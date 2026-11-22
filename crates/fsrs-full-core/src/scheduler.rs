@@ -283,6 +283,19 @@ fn relearning(
 /// ends up in `Review`, matching the reference's post-processing step; a
 /// step-sized interval is never fuzzed.
 pub fn review(input: &ReviewInput, params: &SchedulerParams) -> FsrsResult<ReviewResult> {
+    review_with_fuzzing(input, params, params.enable_fuzzing)
+}
+
+/// [`review`] with a per-call fuzzing override.
+///
+/// A prevalidated native scheduler handle keeps one [`SchedulerParams`] and uses
+/// this entry point so callers can override the preset's fuzzing flag without
+/// rebuilding the parameter set.
+pub fn review_with_fuzzing(
+    input: &ReviewInput,
+    params: &SchedulerParams,
+    enable_fuzzing: bool,
+) -> FsrsResult<ReviewResult> {
     let mut card = input.card;
 
     // Trap T9: the domain's NEW is py-fsrs' Learning with step 0 and no memory.
@@ -300,7 +313,7 @@ pub fn review(input: &ReviewInput, params: &SchedulerParams) -> FsrsResult<Revie
         SchedState::New => return Err(FsrsError::InvalidState),
     };
 
-    let interval_micros = if params.enable_fuzzing && next.state == SchedState::Review {
+    let interval_micros = if enable_fuzzing && next.state == SchedState::Review {
         // Every Review-state interval is a whole number of days, so this division
         // is exact and no rounding decision is made here.
         debug_assert_eq!(

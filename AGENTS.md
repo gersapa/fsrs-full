@@ -95,6 +95,8 @@ measured.
 | A19 | `next_interval`, `retrievability_at` and `fuzz_bounds` are bit-identical to the transcribed FSRS Helper reference over the documented grids |
 | A20 | `PlanningMath` exposes exactly the three pure primitives on `PyFsrsEngine`; read-only replay remains `ReviewReplayer` with no save or commit |
 | A21 | no persistence schema, repository port, review-log or policy change is introduced |
+| A22 | `NativeScheduler` reuses validated parameters and preserves review, preview and retrievability results |
+| A23 | Tier 1/2 performance changes preserve parity and do not reduce the A7 ratio |
 
 **A7 was amended** to name the release build, because the original gate command built a
 debug extension and would have failed at 1.79× for no real reason.
@@ -133,7 +135,7 @@ reference, including its bugs.
 ```text
 crates/fsrs-full-core/src/    params, memory, scheduler, fuzz, optimizer, policy, review
 crates/fsrs-full-core/src/simulation.rs   upstream simulator wrapper (guards + plain DTOs)
-crates/fsrs-full-py/src/      the 14 PyO3 functions (fsrs_core._native)
+crates/fsrs-full-py/src/      the 14 PyO3 functions and NativeScheduler (fsrs_core._native)
 crates/fsrs-full-cli/         batch binary
 src/fsrs_core/_native.pyi     the native contract with units (microseconds!)
 src/fsrs_core/ports/planning.py  PlanningMath: next_interval, retrievability_at, fuzz_bounds
@@ -151,6 +153,7 @@ tests/parity/                 the contract: scheduler, optimizer, adversarial,
                               independent_differential
 benchmarks/                   bench_scheduler.py, bench_optimizer.py, results/
 docs/parity-report.md         what was verified against what, with noise analysis
+docs/plans/future/performance-optional.md  deferred performance options and triggers
 docs/optimization.md          thresholds, due rule, item construction
 docs/architecture.md          layering, the Rust/Python boundary, upstream sync
 docs/SDLC-GOVERNANCE.md       process authority: change classes, gates, risk register

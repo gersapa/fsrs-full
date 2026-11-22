@@ -47,6 +47,13 @@ pub fn initial_stability(params: &SchedulerParams, rating: Rating) -> f64 {
 /// `clamp = false` is used by [`next_difficulty`] to recompute the same quantity
 /// unclamped, exactly as the reference does.
 pub fn initial_difficulty(params: &SchedulerParams, rating: Rating, clamp: bool) -> f64 {
+    if rating == Rating::Easy {
+        return if clamp {
+            clamp_difficulty(params.initial_easy_difficulty)
+        } else {
+            params.initial_easy_difficulty
+        };
+    }
     let exponent = params.weights[5] * (f64::from(rating.as_u8()) - 1.0);
     let value = params.weights[4] - E.powf(exponent) + 1.0;
     if clamp {
@@ -69,7 +76,7 @@ pub fn initial_difficulty(params: &SchedulerParams, rating: Rating, clamp: bool)
 pub fn next_difficulty(params: &SchedulerParams, difficulty: f64, rating: Rating) -> f64 {
     let weights = &params.weights;
 
-    let arg1 = initial_difficulty(params, Rating::Easy, false);
+    let arg1 = params.initial_easy_difficulty;
 
     let delta = -(weights[6] * (f64::from(rating.as_u8()) - 3.0));
     let linear_damping = (10.0 - difficulty) * delta / 9.0;
@@ -210,7 +217,7 @@ pub fn retrievability(
     let Some(stability) = stability else {
         return 0.0;
     };
-    retrievability_at(stability, elapsed_engine_days, params.decay())
+    retrievability_with_factor(stability, elapsed_engine_days, params.decay, params.factor)
 }
 
 /// Retrievability after `elapsed_engine_days` for an explicit decay exponent.
@@ -219,7 +226,20 @@ pub fn retrievability(
 /// Keeping it explicit lets planning code use the decay stored for a card or a
 /// target preset without rebuilding a [`SchedulerParams`].
 pub fn retrievability_at(stability: f64, elapsed_engine_days: u32, decay: f64) -> f64 {
-    let factor = factor_for_decay(decay);
+    retrievability_with_factor(
+        stability,
+        elapsed_engine_days,
+        decay,
+        factor_for_decay(decay),
+    )
+}
+
+fn retrievability_with_factor(
+    stability: f64,
+    elapsed_engine_days: u32,
+    decay: f64,
+    factor: f64,
+) -> f64 {
     let base = 1.0 + factor * f64::from(elapsed_engine_days) / stability;
     base.powf(decay)
 }
@@ -243,10 +263,11 @@ fn round_days(raw: f64) -> i64 {
 /// min(ivl, maximum_interval)
 /// ```
 pub fn next_interval(params: &SchedulerParams, stability: f64) -> u32 {
-    next_interval_with_decay(
+    next_interval_with_factor(
         stability,
         params.desired_retention,
-        params.decay(),
+        params.decay,
+        params.factor,
         params.maximum_interval,
     )
 }
@@ -256,13 +277,51 @@ pub fn next_interval(params: &SchedulerParams, stability: f64) -> u32 {
 /// `decay` is the negative FSRS-6 exponent (`-w[20]`). The one-day floor and the
 /// `maximum_interval` cap are applied after half-to-even rounding, exactly like
 /// the preset-derived [`next_interval`] wrapper.
+///
+/// # Preconditions
+///
+/// `stability` must be positive and finite, `desired_retention` strictly inside
+/// `(0, 1)`, `decay` a negative finite exponent, and `maximum_interval` at least
+/// one day. The preset-derived [`next_interval`] wrapper relies on validated
+/// [`SchedulerParams`]; any caller that accepts untrusted input must validate
+/// these itself, because an invalid decay (`0`, positive, NaN) makes the formula
+/// return a plausible but meaningless interval.
 pub fn next_interval_with_decay(
     stability: f64,
     desired_retention: f64,
     decay: f64,
     maximum_interval: u32,
 ) -> u32 {
-    let factor = factor_for_decay(decay);
+    debug_assert!(
+        stability.is_finite() && stability > 0.0,
+        "stability must be positive and finite"
+    );
+    debug_assert!(
+        desired_retention.is_finite() && desired_retention > 0.0 && desired_retention < 1.0,
+        "desired_retention must be strictly between 0 and 1"
+    );
+    debug_assert!(
+        decay.is_finite() && decay < 0.0,
+        "decay must be a negative finite exponent"
+    );
+    debug_assert!(maximum_interval >= 1, "maximum_interval must be at least 1");
+
+    next_interval_with_factor(
+        stability,
+        desired_retention,
+        decay,
+        factor_for_decay(decay),
+        maximum_interval,
+    )
+}
+
+fn next_interval_with_factor(
+    stability: f64,
+    desired_retention: f64,
+    decay: f64,
+    factor: f64,
+    maximum_interval: u32,
+) -> u32 {
     let raw = (stability / factor) * (desired_retention.powf(1.0 / decay) - 1.0);
 
     // `round_days` yields an integer; `max`/`min` then match the reference's

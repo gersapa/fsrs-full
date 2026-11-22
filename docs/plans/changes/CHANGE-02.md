@@ -76,4 +76,4 @@
   `fuzz_bounds`/`fuzz_range` distinction and negative decay sign are pinned by
   tests and documented in `_native.pyi` and `AGENTS.md`.
 - **Owner approval:** requested with this change.
-- **Commit links:** to be filled by the commit that lands this record.
+- **Commit links:** `6c2670a` (the commit that lands this record).

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -111,6 +112,41 @@ def test_preview_is_unfuzzed_and_deterministic() -> None:
     for rating in Rating:
         assert first[rating].due_raw == second[rating].due_raw
         assert first[rating].stability_after == second[rating].stability_after
+
+
+def test_preview_matches_individual_reviews() -> None:
+    card = make_review_card(stability=50.0, last_review_days=7)
+    engine = PyFsrsEngine()
+    config = SchedulerConfig()
+    preview = engine.preview(card, NOW, 7, 7, config)
+    for rating in Rating:
+        direct = engine.review(
+            card,
+            rating,
+            NOW,
+            7,
+            7,
+            config,
+            fuzzing=False,
+        )
+        assert preview[rating] == direct
+
+
+def test_engine_reuses_the_native_handle_for_the_same_config() -> None:
+    engine = PyFsrsEngine()
+    config = SchedulerConfig()
+    same_config = config.with_retention(config.desired_retention)
+    assert same_config is config
+    assert engine._handle(config) is engine._handle(same_config)
+
+
+def test_engine_reuses_the_native_handle_for_an_equal_config() -> None:
+    engine = PyFsrsEngine()
+    config = SchedulerConfig()
+    clone = replace(config, desired_retention=config.desired_retention)
+    assert clone is not config
+    assert clone == config
+    assert engine._handle(config) is engine._handle(clone)
 
 
 def test_retrievability_at_stability_is_90_percent() -> None:

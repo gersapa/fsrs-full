@@ -13,7 +13,7 @@
   authentication, a product brief, an initialization report, an ADR tree, a slice
   roadmap, pnpm/Playwright, and `CLAUDE.md` — is explicitly replaced or marked
   non-applicable in Appendix E.
-- **Lifecycle stage:** `fsrs-full` 0.3.0 is in progress on the locally packaged
+- **Lifecycle stage:** `fsrs-full` 0.4.0 is in progress on the locally packaged
   0.2.0 baseline. This document governs maintenance and controlled enhancement from
   that baseline; it does not authorize a greenfield rebuild.
 
@@ -200,7 +200,8 @@ and the persistence contract.
   `tests/architecture/test_api_surface.py`; additive symbols such as `PlanningMath`
   are allowed. Anything outside that surface is internal.
 - **Native contract:** `fsrs_core._native` exposes seven scheduling/optimizer
-  functions, three planning-math functions, four simulation functions and `__version__`.
+  functions, three planning-math functions, four simulation functions, the
+  `NativeScheduler` handle and `__version__`.
   `src/fsrs_core/_native.pyi` is hand-written and documents units, including
   microseconds and simulation day indices.
 - **Import compatibility:** `PyFsrsEngine` remains the public scheduler name. The old
@@ -229,7 +230,7 @@ consumer application (owns database, HTTP, UI)
         ▼
 src/fsrs_core/   kernel → domain → ports → application → adapters/fsrs
         │                                                   │
-        │                                                   ├─ PyO3 fsrs_core._native (14 functions)
+        │                                                   ├─ PyO3 fsrs_core._native (14 functions + NativeScheduler)
         │                                                   ▼
         │                                         crates/fsrs-full-core (pure Rust)
         │                                                   │
@@ -849,7 +850,7 @@ Accepted records are historical; supersede rather than rewrite.
 REQ-API-NNN      public Python API, imports, signatures, errors
 REQ-SCHED-NNN    scheduler formulas, state machine, intervals, fuzzing
 REQ-OPT-NNN      optimizer items, thresholds, 21 parameters, non-persistence
-REQ-NATIVE-NNN   fsrs_core._native ABI, 14 functions, units, error mapping
+REQ-NATIVE-NNN   fsrs_core._native ABI, 14 functions + NativeScheduler, units, error mapping
 REQ-SIM-NNN      forecasting, retention experiments, synthetic histories, deck export
 REQ-PLAN-NNN     planning math primitives: interval, retrievability, fuzz bounds
 REQ-CLI-NNN      fsrs-full / fsrs-full-cli, JSONL/CSV, exit codes

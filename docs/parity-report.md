@@ -339,6 +339,22 @@ The intentional difference from py-fsrs is pinned: `fuzz_range(2, 365)` is
 scheduler, optimizer and simulation parity suites and fixtures are unchanged;
 no golden corpus was regenerated.
 
-Result on 2026-11-10: all planning grids pass with zero mismatches; the release
-scheduler benchmark (200,000 calls, repeat 3) remains 3.07x, so A7 continues to
-pass.
+Result on 2026-11-10: all planning grids pass with zero mismatches; a release
+scheduler benchmark run (200,000 calls, repeat 3) measured 3.07x, so A7 continues to
+pass. The archived `benchmarks/results/scheduler_bench.json` is still the 1,000,000-call
+0.2.0 run described in §4; the 200,000-call figure was measured locally on 0.3.0.
+
+## 10. Review-path performance (CHANGE-03)
+
+Tier 1/2 optimizations cache the validated scheduler configuration and native
+parameter handle, memoize step conversion, batch `preview`, and remove repeated
+forecast/replay work. No FSRS formula, rounding rule or parity fixture changed.
+
+A release build measured 2026-11-22 (200,000 calls, repeat 3) at **5.0–5.4x** the
+reference adapter (A7 PASS), up from the 3.07x baseline. The archived
+`benchmarks/results/scheduler_bench.json` remains the 1,000,000-call 0.2.0
+artifact; the 5.0–5.4x range is from local 0.4.x runs. A bare `_native.review` with
+precomputed arguments measured about 1.2 µs; `RustFsrsEngine.review` with a
+cached config about 4.9 µs. A freshly rebuilt equal config takes longer because
+`dataclasses.replace` revalidates the config, so the common path depends on
+`SchedulerConfig.with_retention` returning `self` and on the bounded value cache.

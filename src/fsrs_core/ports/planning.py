@@ -11,9 +11,10 @@ belong to this port.
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 
+@runtime_checkable
 class PlanningMath(Protocol):
     """Pure FSRS math for schedule-planning policy."""
 

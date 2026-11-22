@@ -274,7 +274,7 @@ fn config_from(profile: &SimulationProfile, limits: &SimulationLimits) -> fsrs::
     }
 }
 
-fn to_fsrs_card(card: &SimulatedCard, parameters: &[f32], id: i64) -> fsrs::Card {
+fn to_fsrs_card(card: &SimulatedCard, parameters: &Arc<Vec<f32>>, id: i64) -> fsrs::Card {
     fsrs::Card {
         id,
         difficulty: card.difficulty,
@@ -284,7 +284,7 @@ fn to_fsrs_card(card: &SimulatedCard, parameters: &[f32], id: i64) -> fsrs::Card
         interval: card.interval,
         lapses: card.lapses,
         desired_retention: card.desired_retention,
-        parameters: Arc::new(parameters.to_vec()),
+        parameters: Arc::clone(parameters),
     }
 }
 
@@ -357,14 +357,15 @@ pub fn simulate(
     }
 
     let config = config_from(profile, limits);
+    let parameters = Arc::new(parameters.to_vec());
     let cards: Vec<fsrs::Card> = existing_cards
         .iter()
         .enumerate()
-        .map(|(index, card)| to_fsrs_card(card, parameters, index as i64 + 1))
+        .map(|(index, card)| to_fsrs_card(card, &parameters, index as i64 + 1))
         .collect();
     let result = fsrs::simulate(
         &config,
-        parameters,
+        parameters.as_slice(),
         desired_retention,
         seed,
         if cards.is_empty() { None } else { Some(cards) },
@@ -395,15 +396,21 @@ pub fn expected_workload_seconds(
         validate_card(card, true)?;
     }
     let config = config_from(profile, limits);
+    let parameters = Arc::new(parameters.to_vec());
     let result = if existing_cards.is_empty() {
-        fsrs::expected_workload(parameters, desired_retention, &config)
+        fsrs::expected_workload(parameters.as_slice(), desired_retention, &config)
     } else {
         let cards: Vec<fsrs::Card> = existing_cards
             .iter()
             .enumerate()
-            .map(|(index, card)| to_fsrs_card(card, parameters, index as i64 + 1))
+            .map(|(index, card)| to_fsrs_card(card, &parameters, index as i64 + 1))
             .collect();
-        fsrs::expected_workload_with_existing_cards(parameters, desired_retention, &config, &cards)
+        fsrs::expected_workload_with_existing_cards(
+            parameters.as_slice(),
+            desired_retention,
+            &config,
+            &cards,
+        )
     }
     .map_err(map_error)?;
     Ok(result)
@@ -429,14 +436,15 @@ pub fn optimal_retention(
         validate_card(card, true)?;
     }
     let config = config_from(profile, limits);
+    let parameters = Arc::new(parameters.to_vec());
     let cards: Vec<fsrs::Card> = existing_cards
         .iter()
         .enumerate()
-        .map(|(index, card)| to_fsrs_card(card, parameters, index as i64 + 1))
+        .map(|(index, card)| to_fsrs_card(card, &parameters, index as i64 + 1))
         .collect();
     let result = fsrs::optimal_retention(
         &config,
-        parameters,
+        parameters.as_slice(),
         |_| true,
         if cards.is_empty() { None } else { Some(cards) },
         None,

@@ -324,6 +324,7 @@ class ReviewService:
                 deck_retention_override=deck_retention_override,
                 verify=verify,
                 fuzzing=False,
+                ordered=True,
             )
             saved = uow.cards.save(user_id, replayed, expected_version=card.version)
             uow.commit()

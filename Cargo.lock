@@ -227,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "fsrs-full-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "assert_cmd",
  "chrono",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "fsrs-full-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fsrs",
  "rand 0.9.5",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "fsrs-full-py"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fsrs-full-core",
  "pyo3",

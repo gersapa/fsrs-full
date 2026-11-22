@@ -207,12 +207,16 @@ structural: both call the same `fsrs 6.6.2` training loop, so only the Python gl
 around it can differ. What did improve is that it needs **no torch** and no separate
 package. See `docs/parity-report.md` for the full measurements and their noise band.
 
+The current review path also caches a prevalidated native scheduler handle. A
+release run after that change measured about **5.3×** at 200,000 calls / repeat 3, up
+from the 3.07× baseline above; the 1,000,000-call artifact is unchanged.
+
 ## Development
 
 ```console
 $ uv sync --all-groups
 $ uv run maturin develop --release      # --release: benchmarks measure this build
-$ uv run pytest                         # 526 tests (1 skipped)
+$ uv run pytest                         # 530 tests (1 skipped)
 $ uv run mypy
 $ uv run ruff check
 $ cargo test --workspace
@@ -260,6 +264,8 @@ src/fsrs_core/
   retention experiments, the deck export schema and the future `srs-simulator` note.
 - [`docs/parity-report.md`](docs/parity-report.md) — what was verified against what,
   with the benchmark methodology.
+- [`docs/plans/future/performance-optional.md`](docs/plans/future/performance-optional.md)
+  — deferred performance options with pros, cons and trigger conditions.
 - [`docs/db-contract.md`](docs/db-contract.md) — what a persistent store must implement.
 - [`docs/SDLC-GOVERNANCE.md`](docs/SDLC-GOVERNANCE.md) — process authority: change
   classes, quality gates, parity rules, risk register, and release policy.

@@ -48,6 +48,8 @@ class SchedulerConfig:
         return sha256(payload.encode("utf-8")).hexdigest()[:16]
 
     def with_retention(self, desired_retention: float) -> SchedulerConfig:
+        if desired_retention == self.desired_retention:
+            return self
         return replace(self, desired_retention=desired_retention)
 
     def with_fuzzing(self, enable_fuzzing: bool) -> SchedulerConfig:

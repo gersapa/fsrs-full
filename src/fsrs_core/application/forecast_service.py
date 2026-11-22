@@ -984,6 +984,12 @@ class ForecastService:
         measured_correct = 0
         measured_total = 0
 
+        # A default profile is validated once per run, not once per review event.
+        cost_profile = profile or SimulationProfile()
+        scheduler_cache: dict[
+            tuple[PresetId, float | None, int | None], SchedulerConfig
+        ] = {}
+
         for offset in range(request.horizon_days):
             day = start_day.add_days(offset)
             day_start, day_end = calendar.day_bounds(day)
@@ -1036,13 +1042,25 @@ class ForecastService:
                     review_used[item.preset.id] += 1
 
                 at = max(due, day_start)
+                scheduler_key = (
+                    item.preset.id,
+                    item.card.retention_override,
+                    id(request.scenario),
+                )
+                scheduler = scheduler_cache.get(scheduler_key)
+                if scheduler is None:
+                    scheduler = self._scheduler_for(
+                        item.preset, item.card, request.scenario
+                    )
+                    scheduler_cache[scheduler_key] = scheduler
                 step = self._review(
                     item,
                     at,
                     calendar,
-                    request.scenario,
                     profile,
                     rng,
+                    scheduler,
+                    cost_profile,
                 )
                 next_item = step.item
                 state = step.state_before
@@ -1066,8 +1084,7 @@ class ForecastService:
                 else:
                     counts.learning_reviews += 1
 
-                profile_for_cost = profile or SimulationProfile()
-                counts.seconds += profile_for_cost.state_rating_costs[
+                counts.seconds += cost_profile.state_rating_costs[
                     _cost_row(state)
                 ][int(rating) - 1]
 
@@ -1131,11 +1148,11 @@ class ForecastService:
         item: _WorkingCard,
         at: datetime,
         calendar: StudyCalendar,
-        scenario: WhatIfScenario | None,
         profile: SimulationProfile | None,
         rng: random.Random | None,
+        scheduler: SchedulerConfig,
+        cost_profile: SimulationProfile,
     ) -> _ReviewStep:
-        scheduler = self._scheduler_for(item.preset, item.card, scenario)
         study_days, engine_days = elapsed_days(item.card, at, calendar)
         rating = self._choose_rating(
             item, at, engine_days, scheduler, profile, rng
@@ -1167,7 +1184,6 @@ class ForecastService:
                 else 0
             ),
         )
-        cost_profile = profile or SimulationProfile()
         cost_seconds = cost_profile.state_rating_costs[
             _cost_row(item.card.state)
         ][int(rating) - 1]
