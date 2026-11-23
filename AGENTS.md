@@ -70,6 +70,10 @@ believe that line.
 measured spread on this hardware is ±20%, which is larger than the entire effect being
 measured.
 
+**Keep inspection output small.** Filter large command output with `rg`, `head`, `tail`, or
+`sed -n`; read files with targeted offsets instead of dumping whole files, and do not re-read
+files already in context. Report the relevant excerpt, not the full log.
+
 ## 3. Acceptance criteria, as amended
 
 | # | Criterion |
