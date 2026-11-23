@@ -32,6 +32,7 @@ class SchedulerEngine(Protocol):
         *,
         duration_ms: int | None = None,
         fuzzing: bool | None = None,
+        fuzz_draw: float | None = None,
     ) -> ReviewOutcome: ...
 
     def preview(

@@ -175,9 +175,12 @@ class RustFsrsEngine(PlanningMath):
         *,
         duration_ms: int | None = None,
         fuzzing: bool | None = None,
+        fuzz_draw: float | None = None,
     ) -> ReviewOutcome:
         # ``duration_ms`` is recorded in the review log by the caller; FSRS-6 does
         # not use it in any formula, and the state machine has no equivalent input.
+        if fuzz_draw is not None and not 0.0 <= fuzz_draw < 1.0:
+            raise ValidationError("fuzz_draw must be in [0.0, 1.0)")
         at = as_utc(at_utc)
         handle = self._handle(config)
         try:
@@ -189,7 +192,7 @@ class RustFsrsEngine(PlanningMath):
                 int(rating),
                 elapsed_engine_days,
                 config.enable_fuzzing if fuzzing is None else fuzzing,
-                None,
+                fuzz_draw,
             )
         except ValueError as exc:
             if _is_config_error(exc):

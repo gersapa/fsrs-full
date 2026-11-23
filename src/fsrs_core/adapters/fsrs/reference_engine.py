@@ -52,7 +52,15 @@ class ReferencePyFsrsEngine:
         *,
         duration_ms: int | None = None,
         fuzzing: bool | None = None,
+        fuzz_draw: float | None = None,
     ) -> ReviewOutcome:
+        # The keyword exists for structural compatibility with ``SchedulerEngine``.
+        # py-fsrs draws its own random number, so an injected draw cannot be honoured.
+        if fuzz_draw is not None:
+            raise SchedulerEngineError(
+                "py-fsrs cannot inject an interval fuzz draw; "
+                "use RustFsrsEngine for reproducible fuzzing"
+            )
         at = as_utc(at_utc)
         fsrs_card = to_fsrs_card(card)
         if card.last_review is not None:
