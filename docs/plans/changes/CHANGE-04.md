@@ -74,4 +74,4 @@
   `ReferencePyFsrsEngine` cannot reproduce injected-draw fuzzing, so parity
   comparisons remain unfuzzed (`fuzzing=False`) or Rust-side only.
 - **Owner approval:** requested with this change.
-- **Commit links:** lands with this change on `feature/fuzz-draw`.
+- **Commit links:** `a95137a` (the commit that lands this record).
