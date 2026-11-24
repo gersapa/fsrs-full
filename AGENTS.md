@@ -72,7 +72,8 @@ measured.
 
 **Keep inspection output small.** Filter large command output with `rg`, `head`, `tail`, or
 `sed -n`; read files with targeted offsets instead of dumping whole files, and do not re-read
-files already in context. Report the relevant excerpt, not the full log.
+files already in context. Report the relevant excerpt, not the full log; check the exit code
+when piping so a failure is not hidden by `tail`.
 
 ## 3. Acceptance criteria, as amended
 
