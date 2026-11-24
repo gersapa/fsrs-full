@@ -70,10 +70,11 @@ believe that line.
 measured spread on this hardware is ±20%, which is larger than the entire effect being
 measured.
 
-**Keep inspection output small.** Filter large command output with `rg`, `head`, `tail`, or
-`sed -n`; read files with targeted offsets instead of dumping whole files, and do not re-read
-files already in context. Report the relevant excerpt, not the full log; check the exit code
-when piping so a failure is not hidden by `tail`.
+**Keep inspection output small.** Cap command results at about 40 lines using `rg`, `head`,
+`tail`, or `sed -n`; read files with targeted offsets instead of dumping whole files, and do not
+re-read files already in context. Report the relevant excerpt, not the full log; check the exit
+code when piping so a failure is not hidden by `tail`. The `/context` total is cumulative, so
+this applies from the first tool call, not only after a document is added.
 
 ## 3. Acceptance criteria, as amended
 
