@@ -1,8 +1,8 @@
 # CHANGE-05 — Add seconds-resolution retrievability
 
-- **Status / date:** in progress — code implemented and verified, 2026-12-03. The
-  in-tree `src/fsrs_core/_native.pyd` refresh is pending because a running
-  consumer process holds the file open.
+- **Status / date:** verified, 2026-12-03. The native layer is built, installed
+  in-tree and covered by the full suite. Port exposure for consumers moved to
+  `CHANGE-06`.
 - **Class:** E. Additive, backward-compatible Rust and native API. No FSRS
   formula, rounding rule, parity fixture, Python consumer surface
   (`docs/plans/api-surface.json`) or version change.
@@ -40,7 +40,8 @@
   4. Tests for exact-day equality, fractional days, `None` stability, zero and
      `u32::MAX` boundaries, preset/decay equivalence, and validation errors.
 - **Out of scope:**
-  - `SchedulerEngine`/`PlanningMath` port methods and application services;
+  - `SchedulerEngine`/`PlanningMath` port methods and application services
+    (port exposure is `CHANGE-06`);
   - study-calendar, timezone or engine-day rule changes;
   - any FSRS formula, interval, fuzz, state-machine or parity-fixture change;
   - an upstream `fsrs` crate bump;
@@ -93,21 +94,23 @@
   - `uv run mypy`: no issues in 61 source files.
   - `uv run pytest`: 547 passed, 1 skipped, run against a freshly built native
     extension staged in a temporary package.
-  - `uv run maturin develop` compiled successfully but could not replace
-    `src/fsrs_core/_native.pyd`: `os error 32`, the file is open in running
-    `fsrs_cards` API processes whose venv `fsrs_full.pth` points at this `src`.
-    The temporary-package run used `target/maturin/_native.dll` from the same
-    build. Stop those consumer processes and rerun `uv run maturin develop` to
-    install the extension in-tree.
+  - First `uv run maturin develop` attempt: `os error 32`, the file was open in
+    running `fsrs_cards` API processes whose venv `fsrs_full.pth` points at this
+    `src`. The temporary-package run used `target/maturin/_native.dll` from the
+    same build.
+  - 2026-12-03 in-tree: the consumer had released the file, so
+    `uv run maturin develop` installed the extension and `uv run pytest` reported
+    547 passed, 1 skipped.
 - **Risks and limitations:**
   - The seconds API measures raw wall-clock elapsed time and bypasses the
     Python study-day/engine-day clamp. Documentation states this; the scheduling
     path continues to use `elapsed_engine_days`.
   - Parity with `fsrs-rs` is semantic, not bit-for-bit: upstream evaluates in
     `f32`, while this core is `f64` and bit-exact to `py-fsrs`.
-  - The in-tree extension is stale until the consumer processes are stopped and
-    `maturin develop` succeeds; the new Python tests will raise `AttributeError`
-    against the stale `.pyd`.
+  - The in-tree extension must be rebuilt after a consumer releases
+    `_native.pyd`; a stale `.pyd` would raise `AttributeError` in the new tests.
+    This was resolved on 2026-12-03 and `maturin develop` now reinstalls cleanly
+    once the file is not held.
   - Version stays `0.4.1` and `api-surface.json` is unchanged: this is a
     native-only additive surface, not a consumer import. A release version bump
     remains a packaging decision for the next release.

@@ -5,6 +5,7 @@ import struct
 import pytest
 
 from fsrs_core import _native
+from fsrs_core.adapters.fsrs import PyFsrsEngine
 from fsrs_core.kernel.defaults import DEFAULT_FSRS6_PARAMETERS
 
 from .reference_planning import (
@@ -92,6 +93,16 @@ def test_retrievability_at_seconds_matches_fsrs_helper_bit_for_bit() -> None:
                     actual,
                     expected,
                 )
+
+
+def test_engine_retrievability_at_seconds_matches_native_bit_for_bit() -> None:
+    engine = PyFsrsEngine()
+    for stability in STABILITIES:
+        for decay in DECAYS:
+            for seconds in SECONDS:
+                actual = engine.retrievability_at_seconds(stability, seconds, decay)
+                expected = _native.retrievability_at_seconds(stability, seconds, decay)
+                assert bits(actual) == bits(expected), (stability, decay, seconds)
 
 
 def test_native_scheduler_retrievability_seconds_matches_module_function() -> None:

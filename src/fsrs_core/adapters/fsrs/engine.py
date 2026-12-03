@@ -71,7 +71,7 @@ class RustFsrsEngine(PlanningMath):
     """FSRS-6 engine backed by ``fsrs_core._native``.
 
     Also implements the ``SchedulerEngine`` protocol structurally; inheriting
-    ``PlanningMath`` makes mypy enforce the three planning signatures.
+    ``PlanningMath`` makes mypy enforce the four planning signatures.
     """
 
     def __init__(self) -> None:
@@ -306,6 +306,30 @@ class RustFsrsEngine(PlanningMath):
                 _native.retrievability_at(
                     stability,
                     elapsed_days,
+                    decay,
+                )
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        except Exception as exc:
+            raise SchedulerEngineError(str(exc)) from exc
+
+    def retrievability_at_seconds(
+        self,
+        stability: float,
+        seconds_elapsed: int,
+        decay: float,
+    ) -> float:
+        """Pure retrievability after raw elapsed seconds.
+
+        Raw wall-clock seconds, not study-calendar days; at exact day
+        multiples this equals :meth:`retrievability_at` bit for bit.
+        """
+        try:
+            return float(
+                _native.retrievability_at_seconds(
+                    stability,
+                    seconds_elapsed,
                     decay,
                 )
             )

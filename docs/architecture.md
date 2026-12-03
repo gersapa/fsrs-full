@@ -325,15 +325,20 @@ path never had to expose:
 |---|---|
 | `next_interval(stability, desired_retention, decay, maximum_interval)` | half-to-even rounding, one-day floor, maximum cap |
 | `retrievability_at(stability, elapsed_days, decay)` | the forgetting curve for an explicit negative decay (`-w[20]`) |
+| `retrievability_at_seconds(stability, seconds_elapsed, decay)` | the same curve at raw elapsed seconds; fractional days are `seconds_elapsed / 86_400`, and exact day multiples equal `retrievability_at` bit for bit |
 | `fuzz_bounds(interval_days, last_interval_days, maximum_interval)` | FSRS Helper `get_fuzz_range`; not py-fsrs `fuzz_range` |
 
-`retrievability_seconds(stability, seconds_elapsed, decay)` and
-`retrievability_at_seconds` add the raw-elapsed-seconds variants that
-`fsrs-rs` v5.2.0 exposes as `current_retrievability_seconds`. They divide
-`seconds_elapsed` by `86_400.0` and use the same FSRS-6 curve. This is raw
-wall-clock elapsed time, not `elapsed_engine_days`: the study-calendar clamp
-stays in Python and the scheduling path does not use these functions. At exact
-day multiples they match the day-based APIs bit-for-bit.
+The raw-elapsed-seconds variants mirror what `fsrs-rs` v5.2.0 exposes as
+`current_retrievability_seconds`. At the native boundary they are
+`NativeScheduler.retrievability_seconds`, the module-level
+`retrievability_seconds(weights, desired_retention, stability, seconds_elapsed)`
+and `retrievability_at_seconds(stability, seconds_elapsed, decay)`. The planning
+port exposes `PlanningMath.retrievability_at_seconds`, so consumers never import
+`fsrs_core._native`. They divide `seconds_elapsed` by `86_400.0` and use the
+same FSRS-6 curve. This is raw wall-clock elapsed time, not
+`elapsed_engine_days`: the study-calendar clamp stays in Python and the
+scheduling path does not use these functions. At exact day multiples they match
+the day-based APIs bit-for-bit.
 
 `PlanningMath` (`ports/planning.py`) is the pure port; `RustFsrsEngine` implements
 it beside `SchedulerEngine` without widening the scheduler protocol. The engine

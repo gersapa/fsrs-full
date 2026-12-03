@@ -2,7 +2,8 @@
 
 These functions are the only FSRS math FSRS Helper-style policy needs. They are
 pure: no persistence, no ``datetime``, no timezone and no UUID. Day counts are
-whole days and ``decay`` is the negative FSRS-6 exponent ``-w[20]``.
+whole days, ``retrievability_at_seconds`` takes raw elapsed seconds instead, and
+``decay`` is the negative FSRS-6 exponent ``-w[20]``.
 
 The weighted selection, easy-day modifiers, advance/postpone, flatten, break and
 sibling-dispersion algorithms are application policy and deliberately do not
@@ -37,6 +38,20 @@ class PlanningMath(Protocol):
         decay: float,
     ) -> float:
         """Recall probability after ``elapsed_days`` for an explicit decay."""
+
+    def retrievability_at_seconds(
+        self,
+        stability: float,
+        seconds_elapsed: int,
+        decay: float,
+    ) -> float:
+        """Recall probability after raw ``seconds_elapsed`` for an explicit decay.
+
+        This is wall-clock elapsed time, not a study-calendar day count:
+        fractional days are ``seconds_elapsed / 86_400``. At an exact multiple
+        of 86,400 seconds the result equals :meth:`retrievability_at` bit for
+        bit. Study-day clamping remains application policy.
+        """
 
     def fuzz_bounds(
         self,

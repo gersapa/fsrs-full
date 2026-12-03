@@ -365,9 +365,11 @@ cached config about 4.9 µs. A freshly rebuilt equal config takes longer because
 entry points that `fsrs-rs` v5.2.0 exposes as `current_retrievability_seconds`.
 `tests/parity/test_planning_parity.py` compares them bit for bit with
 `power_forgetting_curve(seconds / 86400.0, ...)` and with the existing day-based
-APIs at exact day multiples. The comparison against `fsrs-rs` is semantic only:
-upstream evaluates the curve in `f32`, while this core is `f64` and bit-exact to
-`py-fsrs`.
+APIs at exact day multiples. `PyFsrsEngine.retrievability_at_seconds` is a
+bit-for-bit pass-through to the native function, so schedule policy reaches the
+same values through `PlanningMath` without importing `fsrs_core._native`. The
+comparison against `fsrs-rs` is semantic only: upstream evaluates the curve in
+`f32`, while this core is `f64` and bit-exact to `py-fsrs`.
 
 Change record: `docs/plans/changes/CHANGE-05.md`. The remaining upstream
 capability inventory is `docs/plans/future/fsrs-rs-v5.2.0-gap.md`.

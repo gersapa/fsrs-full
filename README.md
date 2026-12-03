@@ -31,7 +31,8 @@ repository, behind the same version number, and are tested by the same suite**.
   histories** — a schedule-accurate path through the real engine plus the official
   aggregate simulator, exposed through Python services and the `fsrs-full` CLI.
 - **Planning math primitives for FSRS Helper-style policy** — `next_interval`,
-  `retrievability_at`, `fuzz_bounds` and read-only replay through `ReviewReplayer`.
+  `retrievability_at`, `retrievability_at_seconds`, `fuzz_bounds` and read-only
+  replay through `ReviewReplayer`.
   Weighted selection, easy days, advance/postpone, flatten, break and sibling
   dispersion remain application policy.
 - **Python keeps what is not FSRS**: DTOs, study-day and timezone arithmetic, the due

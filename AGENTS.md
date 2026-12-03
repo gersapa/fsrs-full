@@ -99,7 +99,7 @@ this applies from the first tool call, not only after a document is added.
 | A17 | the upstream wrapper never sees a `datetime`, timezone or UUID; `fsrs = "=6.6.2"` stays pinned |
 | A18 | synthetic histories are deterministic for a fixed seed and their JSONL is accepted by `fsrs-full optimize` |
 | A19 | `next_interval`, `retrievability_at` and `fuzz_bounds` are bit-identical to the transcribed FSRS Helper reference over the documented grids |
-| A20 | `PlanningMath` exposes exactly the three pure primitives on `PyFsrsEngine`; read-only replay remains `ReviewReplayer` with no save or commit |
+| A20 | `PlanningMath` exposes exactly the four pure primitives on `PyFsrsEngine`; read-only replay remains `ReviewReplayer` with no save or commit |
 | A21 | no persistence schema, repository port, review-log or policy change is introduced |
 | A22 | `NativeScheduler` reuses validated parameters and preserves review, preview and retrievability results |
 | A23 | Tier 1/2 performance changes preserve parity and do not reduce the A7 ratio |
@@ -113,6 +113,11 @@ original was not adjudicable: both paths execute the same `fsrs 6.6.2` training 
 ±20%. Three runs of the same 20,000-log corpus produced 0.99×, 1.09× and 1.59×. The
 durable facts are: no torch, best-case ratio ≥ 1.0× on both corpora, ceiling ≈ 1.35×.
 **The scheduler is the speed story; the optimizer is not.**
+
+**A20 was amended** for `CHANGE-06`: `PlanningMath` gained
+`retrievability_at_seconds`, so schedule policy can reach the seconds-resolution
+primitive without importing `fsrs_core._native`. The port remains pure math; no
+policy, persistence or write method was added.
 
 ## 4. Quirks reproduced on purpose
 
@@ -144,7 +149,8 @@ crates/fsrs-full-core/src/simulation.rs   upstream simulator wrapper (guards + p
 crates/fsrs-full-py/src/      the 14 PyO3 functions and NativeScheduler (fsrs_core._native)
 crates/fsrs-full-cli/         batch binary
 src/fsrs_core/_native.pyi     the native contract with units (microseconds!)
-src/fsrs_core/ports/planning.py  PlanningMath: next_interval, retrievability_at, fuzz_bounds
+src/fsrs_core/ports/planning.py  PlanningMath: next_interval, retrievability_at,
+                                 retrievability_at_seconds, fuzz_bounds
 src/fsrs_core/adapters/fsrs/  RustFsrsEngine, RustOptimizer, py-fsrs mapping,
                               reference_engine.py (dev only)
 src/fsrs_core/domain/simulation.py       forecast, scenario and retention DTOs

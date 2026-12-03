@@ -20,8 +20,10 @@
   `memory::retrievability_at`.
 - [x] `current_retrievability_seconds(state, seconds_elapsed: u32, decay: f32)` —
   `memory::retrievability_seconds` and `memory::retrievability_at_seconds`,
-  exposed through `_native` (CHANGE-05). Raw elapsed seconds divided by 86,400;
-  `f64` rather than upstream's `f32`.
+  exposed through `_native` (CHANGE-05) and through
+  `PlanningMath.retrievability_at_seconds` (CHANGE-06), so consumers do not
+  import the native module. Raw elapsed seconds divided by 86,400; `f64`
+  rather than upstream's `f32`.
 
 ## 2. Absent from fsrs-full
 
