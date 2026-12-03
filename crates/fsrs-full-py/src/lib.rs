@@ -344,6 +344,21 @@ impl NativeScheduler {
         memory::retrievability(&self.params, stability, elapsed_engine_days)
     }
 
+    /// Retrievability after raw `seconds_elapsed`, using fractional days.
+    #[pyo3(signature = (stability, seconds_elapsed))]
+    fn retrievability_seconds(
+        &self,
+        stability: Option<f64>,
+        seconds_elapsed: i64,
+    ) -> PyResult<f64> {
+        let seconds = day_count(seconds_elapsed, "seconds_elapsed")?;
+        Ok(memory::retrievability_seconds(
+            &self.params,
+            stability,
+            seconds,
+        ))
+    }
+
     #[pyo3(signature = (state, step, stability, difficulty, elapsed_engine_days))]
     fn preview(
         &self,
@@ -431,6 +446,36 @@ fn retrievability(
     ))
 }
 
+/// Retrievability of a card after `seconds_elapsed` raw wall-clock seconds.
+///
+/// Uses the same FSRS-6 curve with fractional days (`seconds_elapsed /
+/// 86400.0`). This bypasses the study-calendar clamp applied by the Python
+/// layer. Returns `0.0` when `stability` is `None` (a never-reviewed card).
+#[pyfunction]
+#[pyo3(signature = (weights, desired_retention, stability, seconds_elapsed))]
+fn retrievability_seconds(
+    py: Python<'_>,
+    weights: [f64; WEIGHT_COUNT],
+    desired_retention: f64,
+    stability: Option<f64>,
+    seconds_elapsed: i64,
+) -> PyResult<f64> {
+    check_weights(py, &weights)?;
+    let seconds = day_count(seconds_elapsed, "seconds_elapsed")?;
+    let params = SchedulerParams::new(
+        weights,
+        desired_retention,
+        // Retrievability reads only `DECAY` and `FACTOR` (from `w[20]`), so the
+        // step lists and the interval cap are unreachable; the values below are
+        // placeholders that no code path consults.
+        Vec::new(),
+        Vec::new(),
+        u32::MAX,
+        false,
+    );
+    Ok(memory::retrievability_seconds(&params, stability, seconds))
+}
+
 /// Fit a 21-element parameter vector from per-card `(rating, delta_t)` sequences.
 ///
 /// `sequences` is one entry per card, each an already-sorted `(rating, delta_t)`
@@ -492,6 +537,19 @@ fn retrievability_at(stability: f64, elapsed_days: i64, decay: f64) -> PyResult<
     require_decay(decay)?;
     let elapsed = day_count(elapsed_days, "elapsed_days")?;
     Ok(memory::retrievability_at(stability, elapsed, decay))
+}
+
+/// Retrievability after raw `seconds_elapsed` for an explicit negative decay.
+///
+/// The seconds-resolution sibling of `retrievability_at`; elapsed time is raw
+/// wall-clock seconds, not study-calendar engine days.
+#[pyfunction]
+#[pyo3(signature = (stability, seconds_elapsed, decay))]
+fn retrievability_at_seconds(stability: f64, seconds_elapsed: i64, decay: f64) -> PyResult<f64> {
+    require_positive_finite(stability, "stability")?;
+    require_decay(decay)?;
+    let seconds = day_count(seconds_elapsed, "seconds_elapsed")?;
+    Ok(memory::retrievability_at_seconds(stability, seconds, decay))
 }
 
 /// FSRS Helper fuzz bounds, including the previous-interval lower bound.
@@ -933,10 +991,12 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_config, m)?)?;
     m.add_function(wrap_pyfunction!(review, m)?)?;
     m.add_function(wrap_pyfunction!(retrievability, m)?)?;
+    m.add_function(wrap_pyfunction!(retrievability_seconds, m)?)?;
     m.add_function(wrap_pyfunction!(compute_parameters, m)?)?;
     m.add_function(wrap_pyfunction!(fuzz_range, m)?)?;
     m.add_function(wrap_pyfunction!(next_interval, m)?)?;
     m.add_function(wrap_pyfunction!(retrievability_at, m)?)?;
+    m.add_function(wrap_pyfunction!(retrievability_at_seconds, m)?)?;
     m.add_function(wrap_pyfunction!(fuzz_bounds, m)?)?;
     m.add_function(wrap_pyfunction!(optimization_status, m)?)?;
     m.add_function(wrap_pyfunction!(build_items, m)?)?;

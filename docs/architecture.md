@@ -300,7 +300,7 @@ for tests and the CLI demo, not for production.
 | `.../optimizer.rs` | item construction and `fsrs::compute_parameters` |
 | `.../policy.rs` | 400/1,000 thresholds and the due rule |
 | `.../simulation.rs` | guarded wrapper over `fsrs::simulate`, workload and `optimal_retention` |
-| `crates/fsrs-full-py` | PyO3 surface `fsrs_core._native` (14 functions + `NativeScheduler`) |
+| `crates/fsrs-full-py` | PyO3 surface `fsrs_core._native` (16 functions + `NativeScheduler`) |
 | `crates/fsrs-full-cli` | batch `optimize` / `status` without Python |
 | `kernel/` | IDs, enums, study calendar, clock, errors, FSRS-6 defaults |
 | `domain/` | entities, presets, settings, DTOs, optimizer and simulation DTOs |
@@ -326,6 +326,14 @@ path never had to expose:
 | `next_interval(stability, desired_retention, decay, maximum_interval)` | half-to-even rounding, one-day floor, maximum cap |
 | `retrievability_at(stability, elapsed_days, decay)` | the forgetting curve for an explicit negative decay (`-w[20]`) |
 | `fuzz_bounds(interval_days, last_interval_days, maximum_interval)` | FSRS Helper `get_fuzz_range`; not py-fsrs `fuzz_range` |
+
+`retrievability_seconds(stability, seconds_elapsed, decay)` and
+`retrievability_at_seconds` add the raw-elapsed-seconds variants that
+`fsrs-rs` v5.2.0 exposes as `current_retrievability_seconds`. They divide
+`seconds_elapsed` by `86_400.0` and use the same FSRS-6 curve. This is raw
+wall-clock elapsed time, not `elapsed_engine_days`: the study-calendar clamp
+stays in Python and the scheduling path does not use these functions. At exact
+day multiples they match the day-based APIs bit-for-bit.
 
 `PlanningMath` (`ports/planning.py`) is the pure port; `RustFsrsEngine` implements
 it beside `SchedulerEngine` without widening the scheduler protocol. The engine

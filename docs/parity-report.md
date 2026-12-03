@@ -358,3 +358,16 @@ precomputed arguments measured about 1.2 µs; `RustFsrsEngine.review` with a
 cached config about 4.9 µs. A freshly rebuilt equal config takes longer because
 `dataclasses.replace` revalidates the config, so the common path depends on
 `SchedulerConfig.with_retention` returning `self` and on the bounded value cache.
+
+## 11. Seconds-resolution retrievability
+
+`retrievability_seconds` and `retrievability_at_seconds` add the raw-elapsed-seconds
+entry points that `fsrs-rs` v5.2.0 exposes as `current_retrievability_seconds`.
+`tests/parity/test_planning_parity.py` compares them bit for bit with
+`power_forgetting_curve(seconds / 86400.0, ...)` and with the existing day-based
+APIs at exact day multiples. The comparison against `fsrs-rs` is semantic only:
+upstream evaluates the curve in `f32`, while this core is `f64` and bit-exact to
+`py-fsrs`.
+
+Change record: `docs/plans/changes/CHANGE-05.md`. The remaining upstream
+capability inventory is `docs/plans/future/fsrs-rs-v5.2.0-gap.md`.

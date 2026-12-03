@@ -160,6 +160,7 @@ tests/parity/                 the contract: scheduler, optimizer, adversarial,
 benchmarks/                   bench_scheduler.py, bench_optimizer.py, results/
 docs/parity-report.md         what was verified against what, with noise analysis
 docs/plans/future/performance-optional.md  deferred performance options and triggers
+docs/plans/future/fsrs-rs-v5.2.0-gap.md    upstream capability inventory vs fsrs-rs v5.2.0
 docs/optimization.md          thresholds, due rule, item construction
 docs/architecture.md          layering, the Rust/Python boundary, upstream sync
 docs/SDLC-GOVERNANCE.md       process authority: change classes, gates, risk register

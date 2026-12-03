@@ -21,6 +21,9 @@ use crate::types::Rating;
 /// Euler's number, spelled out because `py-fsrs` writes `math.e ** x`.
 const E: f64 = std::f64::consts::E;
 
+/// Seconds in one day, for converting raw elapsed seconds to fractional days.
+const SECONDS_PER_DAY: f64 = 86_400.0;
+
 /// Clamp a stability to [`STABILITY_MIN`] (`max(s, 0.001)`).
 pub fn clamp_stability(stability: f64) -> f64 {
     stability.max(STABILITY_MIN)
@@ -217,7 +220,12 @@ pub fn retrievability(
     let Some(stability) = stability else {
         return 0.0;
     };
-    retrievability_with_factor(stability, elapsed_engine_days, params.decay, params.factor)
+    retrievability_with_factor(
+        stability,
+        f64::from(elapsed_engine_days),
+        params.decay,
+        params.factor,
+    )
 }
 
 /// Retrievability after `elapsed_engine_days` for an explicit decay exponent.
@@ -228,19 +236,52 @@ pub fn retrievability(
 pub fn retrievability_at(stability: f64, elapsed_engine_days: u32, decay: f64) -> f64 {
     retrievability_with_factor(
         stability,
-        elapsed_engine_days,
+        f64::from(elapsed_engine_days),
         decay,
         factor_for_decay(decay),
     )
 }
 
-fn retrievability_with_factor(
-    stability: f64,
-    elapsed_engine_days: u32,
-    decay: f64,
-    factor: f64,
+/// Retrievability after `seconds_elapsed` raw wall-clock seconds at `stability`.
+///
+/// Uses the same FSRS-6 curve as [`retrievability`], with fractional days
+/// computed as `seconds_elapsed / 86_400`. This measures raw elapsed time and
+/// does not apply the Python layer's study-calendar clamp. At exact day
+/// multiples (`seconds_elapsed == days * 86_400`) the result is bit-for-bit
+/// identical to [`retrievability`].
+///
+/// Returns `0.0` when `stability` is `None` (a never-reviewed card).
+pub fn retrievability_seconds(
+    params: &SchedulerParams,
+    stability: Option<f64>,
+    seconds_elapsed: u32,
 ) -> f64 {
-    let base = 1.0 + factor * f64::from(elapsed_engine_days) / stability;
+    let Some(stability) = stability else {
+        return 0.0;
+    };
+    retrievability_with_factor(
+        stability,
+        f64::from(seconds_elapsed) / SECONDS_PER_DAY,
+        params.decay,
+        params.factor,
+    )
+}
+
+/// Retrievability after `seconds_elapsed` for an explicit negative decay.
+///
+/// The seconds-resolution sibling of [`retrievability_at`]; see
+/// [`retrievability_seconds`] for the raw-elapsed-time semantics.
+pub fn retrievability_at_seconds(stability: f64, seconds_elapsed: u32, decay: f64) -> f64 {
+    retrievability_with_factor(
+        stability,
+        f64::from(seconds_elapsed) / SECONDS_PER_DAY,
+        decay,
+        factor_for_decay(decay),
+    )
+}
+
+fn retrievability_with_factor(stability: f64, elapsed_days: f64, decay: f64, factor: f64) -> f64 {
+    let base = 1.0 + factor * elapsed_days / stability;
     base.powf(decay)
 }
 
@@ -500,6 +541,63 @@ mod tests {
         for decay in [-0.1, -0.1542, -0.2, -0.5, -0.8] {
             assert_eq!(retrievability_at(10.0, 0, decay), 1.0);
         }
+    }
+
+    #[test]
+    fn retrievability_seconds_at_whole_days_matches_the_day_api() {
+        let params = params();
+        for stability in [0.001, 0.1, 1.0, 10.0, 100.0] {
+            for days in [0_u32, 1, 7, 365] {
+                assert_eq!(
+                    retrievability_seconds(&params, Some(stability), days * 86_400).to_bits(),
+                    retrievability(&params, Some(stability), days).to_bits(),
+                    "stability {stability}, days {days}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn retrievability_seconds_uses_fractional_days() {
+        let params = params();
+        let half_day = retrievability_seconds(&params, Some(10.0), 43_200);
+        assert!(half_day < retrievability(&params, Some(10.0), 0));
+        assert!(half_day > retrievability(&params, Some(10.0), 1));
+
+        let expected = retrievability_with_factor(10.0, 0.5, params.decay, params.factor);
+        assert_eq!(half_day.to_bits(), expected.to_bits());
+    }
+
+    #[test]
+    fn retrievability_seconds_of_new_card_is_zero() {
+        assert_eq!(retrievability_seconds(&params(), None, 10), 0.0);
+    }
+
+    #[test]
+    fn retrievability_at_seconds_matches_the_preset_wrapper() {
+        let params = params();
+        for stability in [0.001, 0.1, 1.0, 10.0, 100.0] {
+            for days in [0_u32, 1, 2, 10, 365] {
+                assert_eq!(
+                    retrievability_at_seconds(stability, days * 86_400, params.decay()).to_bits(),
+                    retrievability_seconds(&params, Some(stability), days * 86_400).to_bits(),
+                    "stability {stability}, days {days}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn retrievability_at_seconds_is_one_at_zero_elapsed() {
+        for decay in [-0.1, -0.1542, -0.2, -0.5, -0.8] {
+            assert_eq!(retrievability_at_seconds(10.0, 0, decay), 1.0);
+        }
+    }
+
+    #[test]
+    fn retrievability_seconds_accepts_u32_max() {
+        let value = retrievability_seconds(&params(), Some(10.0), u32::MAX);
+        assert!((0.0..=1.0).contains(&value), "r = {value}");
     }
 
     #[test]

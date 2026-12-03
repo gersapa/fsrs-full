@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import struct
 
+import pytest
+
 from fsrs_core import _native
+from fsrs_core.kernel.defaults import DEFAULT_FSRS6_PARAMETERS
 
 from .reference_planning import (
     get_fuzz_range,
@@ -15,6 +18,7 @@ RETENTIONS = (0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 0.99)
 DECAYS = (-0.1, -0.1542, -0.2, -0.5, -0.8)
 MAXIMUMS = (1, 2, 3, 10, 30, 365, 36500)
 ELAPSED = (0, 1, 2, 7, 10, 30, 365, 4000)
+SECONDS = (0, 1, 60, 3600, 43_200, 86_399, 86_400, 86_401, 604_800, 31_548_123, 2**32 - 1)
 
 
 def bits(value: float) -> bytes:
@@ -55,6 +59,74 @@ def test_retrievability_at_matches_fsrs_helper_bit_for_bit() -> None:
                     actual,
                     expected,
                 )
+
+
+def test_retrievability_seconds_at_whole_days_matches_day_api_bit_for_bit() -> None:
+    weights = list(DEFAULT_FSRS6_PARAMETERS)
+    for stability in STABILITIES:
+        for days in ELAPSED:
+            actual = _native.retrievability_seconds(
+                weights, 0.9, stability, days * 86_400
+            )
+            expected = _native.retrievability(weights, 0.9, stability, days)
+            assert bits(actual) == bits(expected), (
+                stability,
+                days,
+                actual,
+                expected,
+            )
+
+
+def test_retrievability_at_seconds_matches_fsrs_helper_bit_for_bit() -> None:
+    for stability in STABILITIES:
+        for decay in DECAYS:
+            for seconds in SECONDS:
+                actual = _native.retrievability_at_seconds(stability, seconds, decay)
+                expected = power_forgetting_curve(
+                    seconds / 86_400.0, stability, decay
+                )
+                assert bits(actual) == bits(expected), (
+                    stability,
+                    decay,
+                    seconds,
+                    actual,
+                    expected,
+                )
+
+
+def test_native_scheduler_retrievability_seconds_matches_module_function() -> None:
+    weights = list(DEFAULT_FSRS6_PARAMETERS)
+    scheduler = _native.NativeScheduler(weights, 0.9, [], [], 36_500, False)
+    for seconds in SECONDS:
+        assert bits(scheduler.retrievability_seconds(10.0, seconds)) == bits(
+            _native.retrievability_seconds(weights, 0.9, 10.0, seconds)
+        )
+
+
+def test_retrievability_seconds_rejects_negative_and_too_large() -> None:
+    weights = list(DEFAULT_FSRS6_PARAMETERS)
+    for seconds in (-1, 2**32):
+        with pytest.raises(ValueError):
+            _native.retrievability_seconds(weights, 0.9, 10.0, seconds)
+        with pytest.raises(ValueError):
+            _native.retrievability_at_seconds(10.0, seconds, -0.2)
+
+
+@pytest.mark.parametrize(
+    ("stability", "decay"),
+    [
+        (0.0, -0.2),
+        (-1.0, -0.2),
+        (float("inf"), -0.2),
+        (10.0, 0.0),
+        (10.0, 0.2),
+    ],
+)
+def test_retrievability_at_seconds_rejects_invalid_scalars(
+    stability: float, decay: float
+) -> None:
+    with pytest.raises(ValueError):
+        _native.retrievability_at_seconds(stability, 86_400, decay)
 
 
 def test_fuzz_bounds_matches_fsrs_helper() -> None:

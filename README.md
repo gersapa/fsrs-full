@@ -266,6 +266,9 @@ src/fsrs_core/
   with the benchmark methodology.
 - [`docs/plans/future/performance-optional.md`](docs/plans/future/performance-optional.md)
   — deferred performance options with pros, cons and trigger conditions.
+- [`docs/plans/future/fsrs-rs-v5.2.0-gap.md`](docs/plans/future/fsrs-rs-v5.2.0-gap.md)
+  — upstream capability inventory: what `fsrs-rs` v5.2.0 has that `fsrs-full`
+  does not, and what is delegated or reduced.
 - [`docs/db-contract.md`](docs/db-contract.md) — what a persistent store must implement.
 - [`docs/SDLC-GOVERNANCE.md`](docs/SDLC-GOVERNANCE.md) — process authority: change
   classes, quality gates, parity rules, risk register, and release policy.

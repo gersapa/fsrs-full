@@ -10,9 +10,11 @@ Design rules that hold for every function below:
 
 * Only plain primitives cross the boundary: no ``datetime``, no ``timedelta``, no
   ``ZoneInfo``, no UUID, no database row.
-* Elapsed time is always passed *in* as ``elapsed_engine_days`` -- a count of
+* Elapsed time is normally passed *in* as ``elapsed_engine_days`` -- a count of
   study days produced by :class:`fsrs_core.kernel.study_calendar.StudyCalendar`.
-  Rust never derives it from a timestamp.
+  Rust never derives it from a timestamp. The ``*_seconds`` helpers are the
+  documented exception: they accept raw wall-clock seconds and bypass the
+  study-calendar clamp.
 * Durations are integer microseconds, never floats.
 * No result is ever returned as a ``dict`` on a hot path; hot results are
   tuples.
@@ -135,6 +137,18 @@ class NativeScheduler:
         elapsed_engine_days: int,
     ) -> float: ...
 
+    def retrievability_seconds(
+        self,
+        stability: float | None,
+        seconds_elapsed: int,
+    ) -> float:
+        """Recall probability after raw ``seconds_elapsed`` seconds.
+
+        Uses fractional days (``seconds_elapsed / 86400.0``) and bypasses the
+        study-calendar clamp. Returns ``0.0`` when ``stability`` is ``None``.
+        """
+        ...
+
     def preview(
         self,
         state: int,
@@ -156,6 +170,27 @@ def retrievability(
     """Probability that a card is recalled after ``elapsed_engine_days`` days.
 
     The elapsed count is clamped at zero, matching ``py-fsrs``.
+
+    :returns: A probability in ``[0, 1]``, or ``0.0`` when ``stability`` is
+        ``None`` (a card that has never been reviewed).
+    """
+
+def retrievability_seconds(
+    weights: Sequence[float],
+    desired_retention: float,
+    stability: float | None,
+    seconds_elapsed: int,
+) -> float:
+    """Probability that a card is recalled after raw ``seconds_elapsed`` seconds.
+
+    Uses the same FSRS-6 curve with fractional days (``seconds_elapsed /
+    86400.0``). This is the seconds-resolution analogue of
+    :func:`retrievability`: it measures raw wall-clock elapsed time and bypasses
+    the study-calendar clamp. At exact day multiples it matches
+    :func:`retrievability` bit for bit.
+
+    ``seconds_elapsed`` must be non-negative and fit in 32 bits; otherwise
+    ``ValueError`` is raised.
 
     :returns: A probability in ``[0, 1]``, or ``0.0`` when ``stability`` is
         ``None`` (a card that has never been reviewed).
@@ -224,6 +259,19 @@ def retrievability_at(stability: float, elapsed_days: int, decay: float) -> floa
     ``decay`` is the negative FSRS-6 exponent ``-w[20]``. ``elapsed_days`` is a
     non-negative whole-day count; ``0`` returns ``1.0``. This is the same formula
     as :func:`retrievability`, but without a preset parameter vector.
+    """
+
+def retrievability_at_seconds(
+    stability: float,
+    seconds_elapsed: int,
+    decay: float,
+) -> float:
+    """Recall probability after raw ``seconds_elapsed`` for an explicit decay.
+
+    The seconds-resolution sibling of :func:`retrievability_at`. ``decay`` is
+    the negative FSRS-6 exponent ``-w[20]``. ``seconds_elapsed`` is a
+    non-negative raw wall-clock second count that must fit in 32 bits; ``0``
+    returns ``1.0``.
     """
 
 def fuzz_bounds(
