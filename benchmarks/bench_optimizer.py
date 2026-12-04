@@ -259,7 +259,7 @@ def build_profile_note() -> tuple[str, str]:
         size = path.stat().st_size
     except OSError:  # pragma: no cover - defensive
         return ("unknown", f"{path}: size unavailable")
-    if size > 800_000:
+    if size > 1_200_000:
         return (
             "likely-debug",
             f"{path.name} is {size} bytes; this looks like a debug extension. "
